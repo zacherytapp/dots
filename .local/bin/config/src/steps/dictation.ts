@@ -1,7 +1,10 @@
-// Push-to-talk dictation: hyprwhspr with local faster-whisper transcription.
+// Push-to-talk dictation. ALT+SPACE in .config/hypr/config/binds.lua drives Hex
+// (hex-bin, AUR), on trial: this step only enables its packaged hex.service,
+// and Hex keeps its settings and models itself. hyprwhspr stays set up below
+// so the bind can be switched back.
 //
-// The dots side is stowed: SUPER+F in .config/hypr/config/binds.lua writes
-// start/release to hyprwhspr's control fifo, and the drop-in in
+// hyprwhspr: local faster-whisper transcription. The dots side is stowed: the
+// bind can write start/release to hyprwhspr's control fifo, and the drop-in in
 // .config/systemd/user/hyprwhspr.service.d keeps the service offline
 // (HF_HUB_OFFLINE=1), so the model has to be downloaded here. This step does
 // the rest, checking files first so a re-run on a working machine changes nothing:
@@ -38,7 +41,7 @@ export type Config = Record<string, unknown>;
 
 const SCHEMA = "https://raw.githubusercontent.com/goodroot/hyprwhspr/main/share/config.schema.json";
 const UNIT = "hyprwhspr.service";
-const PACKAGED_UNIT = `/usr/lib/systemd/user/${UNIT}`;
+const HEX_UNIT = "hex.service";
 const CUDA_LIBS = ["cublas/lib/libcublas.so.12", "cudnn/lib/libcudnn.so.9"];
 
 export const GPU_MODEL = "large-v3-turbo";
@@ -207,8 +210,8 @@ export function cudaDriverResponds(): boolean {
 const configPath = (ctx: Context) => ctx.user.path(".config", "hyprwhspr", "config.json");
 const venvDir = (ctx: Context) => ctx.user.path(".local", "share", "hyprwhspr", "venv");
 const hubDir = (ctx: Context) => ctx.user.path(".cache", "huggingface", "hub");
-const wantsLink = (ctx: Context) =>
-  ctx.user.path(".config", "systemd", "user", "graphical-session.target.wants", UNIT);
+const wantsLink = (ctx: Context, unit: string) =>
+  ctx.user.path(".config", "systemd", "user", "graphical-session.target.wants", unit);
 
 /** The stored config; {} when there's none yet. Throws on invalid JSON rather than replace it. */
 function readConfig(ctx: Context): Config {
@@ -246,35 +249,41 @@ function addInputGroup(ctx: Context): void {
   warn("added to the input group: log out and back in before dictating");
 }
 
-/** Links the packaged unit like `systemctl --user enable`; true if it made the link. */
-function enableUnit(ctx: Context): boolean {
+/** Links the packaged user unit like `systemctl --user enable`; true if it made the link. */
+function enableUnit(ctx: Context, unit: string, pkg: string): boolean {
   // follows the link, so a dangling one is replaced; any live target counts
   // (`hyprwhspr systemd install` links a copy in ~/.config/systemd/user)
-  const link = wantsLink(ctx);
+  const link = wantsLink(ctx, unit);
   if (existsSync(link)) return false;
-  if (!existsSync(PACKAGED_UNIT))
-    throw new Error(`${PACKAGED_UNIT} is missing; reinstall hyprwhspr`);
+  const packaged = `/usr/lib/systemd/user/${unit}`;
+  if (!existsSync(packaged)) throw new Error(`${packaged} is missing; reinstall ${pkg}`);
   ctx.user.mkdir(dirname(link));
-  ctx.user.run("ln", ["-sfn", PACKAGED_UNIT, link]);
-  note(`enabled ${UNIT} for graphical-session.target`);
+  ctx.user.run("ln", ["-sfn", packaged, link]);
+  note(`enabled ${unit} for graphical-session.target`);
   return true;
 }
 
-/** (Re)starts the service in the user's running session; otherwise it starts at the next login. */
-function restartService(ctx: Context, changed: boolean): void {
-  if (skipInContainer(ctx, `systemctl --user restart ${UNIT}`)) return;
+/** (Re)starts `unit` in the user's running session; otherwise it starts at the next login. */
+function restartService(ctx: Context, unit: string, changed: boolean): void {
+  if (skipInContainer(ctx, `systemctl --user restart ${unit}`)) return;
   // sudo has no session bus; -M user@ reaches the user's manager from root
   const userctl = ["--user", "-M", `${ctx.user.name}@`];
   const isActive = (unit: string) =>
     capture("systemctl", [...userctl, "is-active", "--quiet", unit]).status === 0;
   const graphical =
     existsSync(`/run/user/${ctx.user.uid}/systemd/private`) && isActive("graphical-session.target");
-  if (!graphical) return note(`no graphical session: ${UNIT} starts at the next login`);
-  const active = isActive(UNIT);
-  if (active && !changed) return note(`${UNIT} already running`);
+  if (!graphical) return note(`no graphical session: ${unit} starts at the next login`);
+  const active = isActive(unit);
+  if (active && !changed) return note(`${unit} already running`);
   run("systemctl", [...userctl, "daemon-reload"]);
-  run("systemctl", [...userctl, "restart", UNIT]);
-  note(`${active ? "restarted" : "started"} ${UNIT}`);
+  run("systemctl", [...userctl, "restart", unit]);
+  note(`${active ? "restarted" : "started"} ${unit}`);
+}
+
+/** Starts Hex with the graphical session; its first run downloads the speech model. */
+export function setupHex(ctx: Context): void {
+  if (!which("hex")) throw new Error("hex is not installed");
+  restartService(ctx, HEX_UNIT, enableUnit(ctx, HEX_UNIT, "hex-bin"));
 }
 
 /** NVIDIA hardware, and whether its driver answers (what hyprwhspr installs CUDA for). */
@@ -325,8 +334,8 @@ export function setupDictation(ctx: Context): void {
     changed = true;
   } else note(`model ${model} already downloaded`);
 
-  changed = enableUnit(ctx) || changed;
-  restartService(ctx, changed);
+  changed = enableUnit(ctx, UNIT, "hyprwhspr") || changed;
+  restartService(ctx, UNIT, changed);
 }
 
 /** Run as the user by `install.sh verify` (never as root), so plain `systemctl --user` works. */
@@ -352,7 +361,9 @@ export function verifyDictation(ctx: Context, v: Verifier): void {
   v.check("in the input group", () =>
     capture("id", ["-nG", ctx.user.name]).stdout.split(/\s+/).includes("input"),
   );
-  v.check(`${UNIT} enabled`, () => existsSync(wantsLink(ctx)));
+  v.check(`${UNIT} enabled`, () => existsSync(wantsLink(ctx, UNIT)));
+  v.commands("hex");
+  v.check(`${HEX_UNIT} enabled`, () => existsSync(wantsLink(ctx, HEX_UNIT)));
   // only meaningful inside the desktop session the unit is part of
   const session = capture("systemctl", [
     "--user",
@@ -362,5 +373,6 @@ export function verifyDictation(ctx: Context, v: Verifier): void {
   ]);
   if (session.status === 0) {
     v.runs(`${UNIT} running`, "systemctl", ["--user", "is-active", "--quiet", UNIT]);
+    v.runs(`${HEX_UNIT} running`, "systemctl", ["--user", "is-active", "--quiet", HEX_UNIT]);
   }
 }

@@ -13,7 +13,7 @@ end
 bindApp(mainMod .. " + Return", TERMINAL)
 bindApp(mainMod .. " + T", TERMINAL)
 bindApp(mainMod .. " + B", BROWSER)
-bindApp(mainMod .. " + SHIFT + F", FILE_MANAGER) -- SUPER+F is dictation
+bindApp(mainMod .. " + SHIFT + F", FILE_MANAGER)
 bindApp(mainMod .. " + C", EDITOR)
 bindApp(mainMod .. " + O", NOTES)
 bindApp("XF86Calculator",  CALCULATOR)
@@ -65,24 +65,27 @@ hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 
 hl.bind(mainMod .. " + P", hl.dsp.exec_cmd(COLOR_PICKER))
 
--- Dictation (hyprwhspr, push-to-talk): hold SUPER+F to record; letting go of F
--- stops and pastes at the cursor of the focused window. Needs external_bindings
--- in ~/.config/hyprwhspr/config.json.
--- Not a release bind: one only fires if SUPER is still down when F comes up, so
--- letting go of SUPER first left it recording and the take never pasted. A
--- timer watches F instead, whatever order the keys come up in.
-local whsprFifo = "echo %s > \"$XDG_RUNTIME_DIR/hyprwhspr/recording_control\""
+-- Dictation (Hex, push-to-talk): hold ALT+SPACE to record; letting go of SPACE
+-- stops and pastes at the cursor of the focused window. It's Hex's own default
+-- key (dictation_hotkey option+space), but Hyprland ignores the key Hex records
+-- through the portal, so its CLI is bound here instead. hyprwhspr is still
+-- installed: swap the commands back for
+-- `echo start|release > "$XDG_RUNTIME_DIR/hyprwhspr/recording_control"`.
+-- Not a release bind: one only fires if ALT is still down when SPACE comes up,
+-- so letting go of ALT first left it recording and the take never pasted. A
+-- timer watches SPACE instead, whatever order the keys come up in.
+local dictation = "hex dictation %s"
 local dictationWatch
-hl.bind(mainMod .. " + F", function()
-    hl.exec_cmd(whsprFifo:format("start"))
+hl.bind("ALT + space", function()
+    hl.exec_cmd(dictation:format("start"))
     if dictationWatch then
         dictationWatch:set_enabled(true)
         return
     end
     dictationWatch = hl.timer(function()
-        if hl.is_key_down("f") then return end
+        if hl.is_key_down("space") then return end
         dictationWatch:set_enabled(false)
-        hl.exec_cmd(whsprFifo:format("release"))
+        hl.exec_cmd(dictation:format("stop"))
     end, { timeout = 50, type = "repeat" })
 end, { description = "Dictation: hold to record, let go to paste" })
 

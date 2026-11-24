@@ -3,6 +3,7 @@
 bluebubbles-bin
 burpsuite
 google-chrome
+hex-bin
 hyprwhspr
 slack-desktop
 spotify

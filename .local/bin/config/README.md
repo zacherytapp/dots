@@ -42,7 +42,7 @@ Every distro gets, on top of its own packages:
 - **Salesforce.** JDK 17+, PMD 7 in `/opt/pmd`, the Apex, Visualforce and Aura language servers,
   and `sf code-analyzer`.
 - **AI agents.** Claude Code, herdr, Plannotator, pi, opencode and Codex, with Matt Pocock's and Plannotator's skills.
-- **Dictation.** hyprwhspr push-to-talk with local faster-whisper.
+- **Dictation.** Hex push-to-talk (`hex-bin`, its `hex.service` enabled), with hyprwhspr and local faster-whisper kept set up as the fallback.
 - **Security.** ufw, fail2ban, sshd hardening on Arch, and gpg, pass and ssh keys when none exist.
 
 | Path                           | What it is                                                                                                |

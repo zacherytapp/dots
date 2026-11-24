@@ -74,8 +74,12 @@ Want to install it or see how it works? The installer, stow and testing docs are
 
 Push-to-talk dictation that runs entirely on my machine. No audio leaves it.
 
+- **[Hex](https://github.com/anomalyco/hex)** (on trial) does the recording and transcription and pastes the text into whatever window has focus. It runs as the `hex.service` user unit and manages its own speech model and settings
+- **Hold `ALT+SPACE` to talk, release to transcribe.** A Hyprland keybind drives `hex dictation start|stop`, not Hex's portal shortcut
+
+The previous setup is still installed, and swapping the keybind's commands brings it back:
+
 - **[hyprwhspr](https://github.com/goodroot/hyprwhspr)** does the recording and pastes the text into whatever window has focus
-- **Hold `SUPER+F` to talk, release to transcribe.** A Hyprland keybind drives it, not hyprwhspr's own shortcut
 - **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)** does the transcription. It uses `large-v3-turbo` on an NVIDIA GPU with CUDA and `small` on CPU-only machines
 - **Offline only.** The installer downloads the model, and a systemd drop-in blocks model downloads after that. Cloud backends are never used
 - **Primed for tech vocabulary.** An initial prompt lists terms like Hyprland, Apex, LWC, tmux and kubectl so they're spelled right

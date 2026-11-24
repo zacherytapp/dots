@@ -17,7 +17,7 @@ import { enableService, setHostname } from "../lib/system.ts";
 import { setupPath } from "../lib/context.ts";
 import { installAgents, installClaude, installHerdr } from "../steps/agents.ts";
 import { stowDotfiles } from "../steps/dotfiles.ts";
-import { setupDictation, verifyDictation } from "../steps/dictation.ts";
+import { setupDictation, setupHex, verifyDictation } from "../steps/dictation.ts";
 import { syncNeovimPlugins } from "../steps/editor.ts";
 import {
   configureGit,
@@ -493,13 +493,14 @@ export const arch: Distro = {
         step("nvim", "neovim plugins at lazy-lock.json", syncNeovimPlugins),
         step(
           "dictation",
-          "hyprwhspr push-to-talk dictation, local faster-whisper (cuda or cpu)",
+          "Hex push-to-talk dictation, hyprwhspr with local faster-whisper as the fallback",
           (c) => {
             // hyprwhspr's optional deps: suspend/resume handling and the mic-osd overlay
             // (without python-gobject, setup tries to build PyGObject with pip)
             pacman.install(["python-gobject", "python-dbus", "gtk4-layer-shell"]);
-            aurInstall(c.user, ["hyprwhspr"]);
+            aurInstall(c.user, ["hyprwhspr", "hex-bin"]);
             setupDictation(c);
+            setupHex(c);
           },
         ),
         step("docker", "docker group and service", docker),
