@@ -4,7 +4,8 @@
 //   herdr        herdr, plus its Claude Code integration (~/.claude/hooks/herdr-agent-state.sh)
 //   agents       plannotator (binary), pi and the pi packages in .pi/agent/settings.json,
 //                opencode, codex, then Matt Pocock's and plannotator's skills for each
-//                harness (see installAgentSkills), then a check that the stowed skills,
+//                harness (see installAgentSkills), Claude Code's user-scope MCP servers
+//                (see claudeMcpServers), then a check that the stowed skills,
 //                rules and TypeScript hooks are linked and that hook-doctor finds
 //                everything the hooks need
 //
@@ -226,12 +227,16 @@ export function pluginSkillNames(manifest: string): string[] {
   return skills.filter((s): s is string => typeof s === "string").map((s) => basename(s));
 }
 
-/** `skills` that neither the repo nor an earlier install already put in ~/.agents/skills. */
+/**
+ * `skills` that neither the repo nor an earlier install already put in ~/.agents/skills.
+ * A skill counts only when its SKILL.md resolves: a stow link left behind after the
+ * repo dropped its copy is a directory whose SKILL.md is a dead link.
+ */
 export function missingSkills(skills: readonly string[], repoDir: string, home: string): string[] {
   return skills.filter(
     (s) =>
-      !existsSync(join(repoDir, ".agents", "skills", s)) &&
-      !existsSync(join(home, ".agents", "skills", s)),
+      !existsSync(join(repoDir, ".agents", "skills", s, "SKILL.md")) &&
+      !existsSync(join(home, ".agents", "skills", s, "SKILL.md")),
   );
 }
 
@@ -288,6 +293,71 @@ function installCodexPlugin(ctx: Context): void {
     user.run(codex, ["plugin", "marketplace", "add", POCOCK_REPO]);
   }
   user.run(codex, ["plugin", "add", CODEX_PLUGIN]);
+}
+
+// MCP servers. opencode (.config/opencode/opencode.jsonc) and pi
+// (.pi/agent/mcp-adapter.json) get theirs from stowed files; Claude Code keeps
+// user-scope servers in ~/.claude.json, which isn't stowed, so they're added
+// with `claude mcp add-json`. Keep the three lists in step. Tokens come from
+// with-secrets through the two wrappers, never from this file.
+
+/** Claude Code's user-scope MCP servers, as `claude mcp add-json` takes them. */
+export function claudeMcpServers(home: string): Record<string, object> {
+  const bin = (name: string) => join(home, ".local", "bin", name);
+  const bearer = (name: string) => `${bin("mcp-bearer-header")} ${name}`;
+  return {
+    "firefox-devtools": {
+      type: "stdio",
+      command: "npx",
+      args: [
+        "--prefer-offline",
+        "-y",
+        "@mozilla/firefox-devtools-mcp@0.10.7",
+        "--tool-preset",
+        "developer",
+      ],
+    },
+    "chrome-devtools": {
+      type: "stdio",
+      command: "npx",
+      args: ["--prefer-offline", "-y", "chrome-devtools-mcp@1.13.0"],
+    },
+    forgejo: { type: "stdio", command: bin("forgejo-mcp-claude") },
+    context7: {
+      type: "http",
+      url: "https://mcp.context7.com/mcp",
+      headersHelper: bearer("context7"),
+    },
+    github: {
+      type: "http",
+      url: "https://api.githubcopilot.com/mcp/",
+      headersHelper: bearer("github"),
+    },
+  };
+}
+
+/** The servers in `claudeMcpServers` that ~/.claude.json (its text) doesn't list at user scope. */
+export function missingClaudeMcpServers(claudeJson: string | null, home: string): string[] {
+  let present: Record<string, unknown> = {};
+  try {
+    present =
+      (JSON.parse(claudeJson ?? "{}") as { mcpServers?: Record<string, unknown> }).mcpServers ?? {};
+  } catch {
+    // unreadable: add them all and let `claude mcp add-json` report the problem
+  }
+  return Object.keys(claudeMcpServers(home)).filter((name) => !(name in present));
+}
+
+function installClaudeMcpServers(ctx: Context): void {
+  const { user } = ctx;
+  const servers = claudeMcpServers(user.home);
+  const missing = missingClaudeMcpServers(user.readFile(user.path(".claude.json")), user.home);
+  if (missing.length === 0)
+    return note(`claude mcp servers already added: ${Object.keys(servers).join(" ")}`);
+  const claude = user.path(".local", "bin", "claude");
+  for (const name of missing) {
+    user.run(claude, ["mcp", "add-json", "--scope", "user", name, JSON.stringify(servers[name])]);
+  }
 }
 
 export function installAgentSkills(ctx: Context): void {
@@ -372,6 +442,7 @@ export function installAgents(ctx: Context, opts: { opencode: boolean }): void {
   if (opts.opencode) installOpencode(ctx);
   installCodex(ctx);
   installAgentSkills(ctx);
+  installClaudeMcpServers(ctx);
 
   const problems = agentLinkProblems(ctx.repoDir, ctx.user.home);
   if (problems.length > 0) {

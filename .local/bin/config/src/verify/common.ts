@@ -16,6 +16,7 @@ import {
   STATUSLINE_CMD,
   agentLinkProblems,
   hookDoctorReport,
+  missingClaudeMcpServers,
   skillsLockPath,
 } from "../steps/agents.ts";
 import { PNPM_GLOBALS } from "../steps/toolchains.ts";
@@ -214,6 +215,9 @@ function verifyAgentSkills(ctx: Context, v: Verifier): void {
       return list.some((p) => p.id === id && p.enabled !== false);
     });
   }
+  const missingMcp = missingClaudeMcpServers(user.readFile(user.path(".claude.json")), user.home);
+  v.check("claude code user-scope mcp servers added", () => missingMcp.length === 0);
+  if (missingMcp.length > 0) console.log(`        missing: ${missingMcp.join(" ")}`);
   v.check(`codex plugin ${CODEX_PLUGIN}`, () =>
     (user.readFile(user.path(".codex", "config.toml")) ?? "").includes(
       `[plugins."${CODEX_PLUGIN}"]`,
