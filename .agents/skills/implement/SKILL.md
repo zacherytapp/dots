@@ -12,7 +12,7 @@ Build what the tickets say and no more. A ticket's acceptance criteria are its d
 
 ## Setup
 
-1. **Read the work.** The spec and its tickets, from the tracker or `docs/specs/<feature-slug>/`, including comments. State each ticket's title. Stop and report if a ticket has open questions or an unmerged blocker. Ask if the reference is ambiguous.
+1. **Read the work.** The spec and its tickets, from the tracker or `docs/specs/<feature-slug>/`, including comments. State each ticket's title. Stop and report if a ticket has open questions or an unmerged blocker. Ask if the reference is ambiguous. While reading `AGENTS.md`, note the project's **gate command** (taskcore: `task check`), its machine-rules doc if any (taskcore: `LOCAL.md`), and its reviewer standards file if any (taskcore: `CODING_STANDARDS.md`).
 2. **Resolve the base.** Get the base repository and branch from the ticket, project config, or provider metadata; don't assume `origin` or a default branch. Fetch it and record the SHA.
 3. **Create the worktree.** Worktrees always live in `.worktrees/` at the root of the main checkout, kept out of git without a commit:
 
@@ -31,7 +31,8 @@ In the ticket's worktree:
 
 1. Implement the ticket. Typecheck and run focused tests as you go; run the full applicable suite once at the end.
 2. Write the tests the ticket lists, following [Tests](#tests), and nothing beyond them.
-3. Before each commit, check the branch and staged paths. Commit focused changes on the ticket branch.
+3. Before the final commit, run the gate command and check that `git status --short --ignored` lists no ignored file under source paths (taskcore: `scripts/ci/ignored-source.sh`). Before each commit, check the branch and staged paths. Commit focused changes on the ticket branch.
+   - The hand-back report states the gate result. A red gate or an ignored source file is reported as failure, not done.
 4. For a docs-based ticket, set its **Status** to `done` in the same branch. Tracker tickets close through the PR.
 
 ## A spec with several tickets
@@ -39,11 +40,13 @@ In the ticket's worktree:
 The tickets form a task graph. The **frontier** is every ticket whose blockers are merged.
 
 1. Create the integration worktree as in [Setup](#setup), on a branch named for the spec.
-2. For each frontier ticket, start a fresh implementer subagent, in the background when supported. Pass only pointers: the spec and ticket paths, the integration branch, and its own worktree `.worktrees/<integration-slug>-NN` branched from the integration tip. It follows [One ticket](#one-ticket), merges the integration tip into its branch before finishing, and reports back briefly: branch, commits, checks run, and anything left undone.
-3. When one finishes, merge its branch in the integration worktree (use `resolving-merge-conflicts` on conflicts), run the checks, recompute the frontier, and start the newly unblocked tickets.
+2. For each frontier ticket, start a fresh implementer subagent, in the background when supported. Pass only pointers: the spec and ticket paths, the integration branch, its own worktree `.worktrees/<integration-slug>-NN` branched from the integration tip as an absolute path, the machine-rules doc and the gate command. Tell it: "work only in that path by absolute path; never call EnterWorktree." It follows [One ticket](#one-ticket), merges the integration tip into its branch before finishing, and reports back briefly: branch, commits, gate result, and anything left undone.
+3. When one finishes, merge its branch in the integration worktree (use `resolving-merge-conflicts` on conflicts) and run the checks. Then start a fresh review subagent on that ticket's merge diff, against the ticket, the spec, the review-code [Standards](../review-code/SKILL.md#standards) and [Spec axis](../review-code/SKILL.md#two-axes), and the project's standards file. The reviewer runs the gate command. Fix its blockers before the next frontier dispatch, or fold them into a follow-up ticket. Then recompute the frontier and start the newly unblocked tickets.
 4. Without subagent support, work the frontier yourself, one ticket at a time.
-5. When every ticket is merged, run the full validation in the integration worktree. Then have a fresh subagent review the integration diff against the spec and the review-code [Standards](../review-code/SKILL.md#standards) and [Spec axis](../review-code/SKILL.md#two-axes), without the PR ledger or comments. Fix its blockers in one pass.
+5. When every ticket is merged, run the full validation in the integration worktree. Then have a fresh subagent review the integration diff for cross-ticket consistency (per-ticket review covered the rest), without the PR ledger or comments. Fix its blockers in one pass.
 6. Remove the ticket worktrees and merged ticket branches; keep the integration worktree.
+
+The session's launch directory may be an unrelated worktree; operate on the integration worktree by absolute path and never EnterWorktree while subagents use sibling worktrees.
 
 ## Tests
 
