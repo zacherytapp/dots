@@ -5,6 +5,9 @@ export VISUAL=nvim
 export SUDO_EDITOR=nvim
 export MANPAGER='nvim +Man!'
 
+# Unmatched globs stay literal (grep --include=*.go) instead of failing with "no matches found".
+setopt no_nomatch
+
 # PATH for every zsh, interactive or not; ~/.profile mirrors it for sh, bash and uwsm.
 export PNPM_HOME="$HOME/.local/share/pnpm"
 typeset -U path
