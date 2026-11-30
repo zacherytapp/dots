@@ -81,3 +81,7 @@ helper = cache
 [credential "https://gist.github.com"]
 	helper = 
 	helper = !/usr/bin/gh auth git-credential
+[credential "https://forgejo.abyssus.me"]
+	useHttpPath = true
+	helper = 
+	helper = !GITEA_CLI_CONFIG_DIR=/home/zakk/.config/gitea-cli /usr/bin/gt auth git-credential --host https://forgejo.abyssus.me
