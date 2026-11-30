@@ -1,6 +1,6 @@
 ---
 name: review-code
-description: Runs Matt Pocock's two-axis code-review with a stricter design bar, then posts the findings as a PR review or, without a PR, writes them to a Markdown file in the repo. Use when the user wants a branch, PR, or work in progress reviewed with the findings recorded.
+description: Runs Matt Pocock's two-axis code-review with a stricter design bar, then posts the findings as a PR comment or, without a PR, writes them to a Markdown file in the repo. Use when the user wants a branch, PR, or work in progress reviewed with the findings recorded.
 disable-model-invocation: true
 ---
 
@@ -36,8 +36,18 @@ Pair each finding with the boldest remedy that fits:
 ## 2. Record the findings
 
 1. **Write the body** to `.tmp/`: a `<!-- review-code:review -->` marker, a `## Code review: <branch>` heading, a `Reviewed <fixed-point>...<head-sha>` line, then the report as produced. Tag each finding **blocker** (a documented-standard violation, a spec failure, or a design-bar blocker) or **nit** (any other smell or judgement call), without merging or reranking the axes.
-2. **Find the PR** with the CLI for the branch's remote, not whichever is installed: `gh` for GitHub, `gt` (the Gitea CLI, formerly `tea`) for Forgejo and Gitea. `<cli> pr view --json number,url,author` selects the current branch's PR.
-3. **With a PR**, run `<cli> pr review "$PR" --request-changes --body-file "$BODY"` when any finding is a blocker, else `--comment`. Hosts refuse change requests on your own PR, so comment when you are the author.
-4. **Without a PR**, or when the CLI has no login for the remote's host, save the body to `docs/reviews/<date>-<branch-slug>.md`, leave it uncommitted, and give the user its path.
+2. **Write inline comments** to `.tmp/` as a JSON array of `{"path", "body", "new_position"}`, one per finding on a line the diff adds or changes, `new_position` being that line in the head file. Findings on other lines live only in the body, which keeps every finding either way.
+3. **Post it on the PR** the user named, else the current branch's, through [pr-host](../pr-host/SKILL.md), with `--request-changes` when any finding is a blocker:
 
-Done when the findings are on the PR as a review or in the repo file, and the user has its link or path.
+   ```bash
+   node ~/.agents/skills/pr-host/scripts/pr.ts review ${PR:+"$PR"} --marker review-code:review \
+     --body-file "$BODY" --comments-file "$INLINE" [--request-changes]
+   ```
+
+   It reviews as the host's review agent (`agent_reviewer` on Forgejo) and falls back to your own marker comment, edited in place on a rerun, when the agent has no login or cannot see the repository. Its JSON gives `as` (`reviewer` or `user`), `url`, and the fallback `reason`; tell the user which one posted and why.
+
+   On exit 4 (no CLI login for the host), post the body through the host's MCP server if one is connected (`create_issue_comment` on `forgejo`) and take the URL from its result. A `create_pull_review` from your own account stays out of the comment thread, so it does not count.
+
+4. **Without a PR**, or with neither a CLI login nor an MCP server for the host, save the body to `docs/reviews/<date>-<branch-slug>.md`, leave it uncommitted, and give the user its path.
+
+Done when the user has the URL `pr.ts` or the MCP printed, and who posted it, or the path of the repo file.

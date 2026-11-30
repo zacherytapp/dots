@@ -10,9 +10,9 @@ Run Matt Pocock's `implement-spec` against a PR's review feedback, get CI green,
 
 ## 1. Load the PR
 
-If the PR isn't identified, ask which one. Pick the **host CLI** from the PR's remote, not from which CLIs are installed: `gh` for GitHub, `gt` (the Gitea CLI, formerly `tea`) for Forgejo and Gitea, with a `gt auth status` login matching the remote's host. Stop if that CLI or its login is missing. Resolve the PR's base and head repositories and branches through the host CLI. Use the worktree that already holds the head branch, or create one from the fetched head in `.worktrees/` if none exists, and confirm it matches the pushed head.
+If the PR isn't identified, ask which one. Load it with `node ~/.agents/skills/pr-host/scripts/pr.ts context "$PR"` ([pr-host](../pr-host/SKILL.md)): it picks the host CLI, gives the base and head remotes and refs, the head SHA, failing checks and unresolved threads, and exits 4 when no CLI is logged in to the host. Use the worktree that already holds the head branch, or create one from the fetched head in `.worktrees/`, and confirm it matches `head.sha`.
 
-Build the **worklist**: every unresolved review comment and requested change, including each finding in a posted [review-code](../review-code/SKILL.md) review. Blockers are mandatory; take nits only when cheap and low-risk. Settle ambiguous or out-of-scope feedback with the user before writing code. Done when every worklist item has an unambiguous fix.
+Build the **worklist**: every unresolved review thread and requested change, including each finding in the [review-code](../review-code/SKILL.md) comment. Blockers are mandatory; take nits only when cheap and low-risk. Settle ambiguous or out-of-scope feedback with the user before writing code. Done when every worklist item has an unambiguous fix.
 
 ## 2. Implement with implement-spec
 
@@ -27,15 +27,21 @@ Done when every ticket is merged into the PR branch, the `code-review` findings 
 
 ## 3. Get CI green
 
-Push normally to the PR's head remote and branch; never force-push. Watch CI on the pushed SHA:
+Push normally to `head.remote` and `head.ref`; never force-push. Wait on the required checks for the pushed commit:
 
 ```bash
-gh pr checks "$PR" --watch   # GitHub
-gt pr checks "$PR" --watch   # Forgejo, Gitea
+node ~/.agents/skills/pr-host/scripts/pr.ts checks "$PR" --wait --sha "$(git rev-parse HEAD)"
 ```
 
-For each failure, read its logs (`gh run view <run-id> --log-failed`, or `gt run logs <run-id> --failed`), reproduce it locally, fix the code through a fresh implementer subagent, and push again. A failure the PR didn't cause (flake, infra) gets one rerun, then goes in the report. Stop after three rounds and report what's still red. Done when every required check passes on the head SHA.
+For each name in `failing`, read its logs (`gh run view <run-id> --log-failed`, or `gt run logs <run-id> --failed`), reproduce it locally, fix the code through a fresh implementer subagent, and push again. A failure the PR didn't cause (flake, infra) gets one rerun, then goes in the report. Stop after three rounds and report what's still red. Done when the command exits 0 on the head SHA.
 
 ## 4. Report back
 
-Post a comment following [issues-addressed-template.md](issues-addressed-template.md): one row per worklist item, plus deferred items with reasons. Then request re-review through the host CLI. The requested-changes review state is the reviewer's to clear. Add a `ready-for-review` label only if the repo uses one.
+Write the comment from [issues-addressed-template.md](issues-addressed-template.md), one row per worklist item plus deferred items with reasons, and post it so reruns update it in place:
+
+```bash
+node ~/.agents/skills/pr-host/scripts/pr.ts comment "$PR" \
+  --marker implement-pr-fixes:issues-addressed --body-file .tmp/issues-addressed.md
+```
+
+Then request re-review through the host CLI. The requested-changes review state is the reviewer's to clear. Add a `ready-for-review` label only if the repo uses one.

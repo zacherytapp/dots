@@ -33,6 +33,7 @@ This exhaustive list is checked against skill directories not recorded in `.skil
 - `file-pr` — create clear pull requests with the correct host CLI
 - `implement-pr-fixes` — apply PR review feedback
 - `merge-pr-into-main` — merge a PR and clean up
+- `pr-host` — shared PR host, state, CI and comment operations for GitHub, Forgejo and Gitea (`scripts/pr.ts`)
 - `project-cleanup` — test what landed on main, then delete landed branches, worktrees, and temp files
 - `review-and-commit` — review changes and create scoped commits
 - `review-code` — run Matt Pocock's code-review with a stricter design bar and record the findings on the PR or in `docs/reviews/`

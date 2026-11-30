@@ -40,7 +40,7 @@ Every state other than `ready-for-agent` is a cost against yield and must carry 
 
 ### 1. Select the tracker and scope
 
-Use the tracker the user names. Otherwise inspect `git remote -v`: `gh` for GitHub, `gt` for Forgejo (confirm with `curl -fsS https://<host>/api/forgejo/v1/version`). For any other tracker, ask how to reach it (CLI, MCP tool, or API). Confirm authentication before reading. With no issues named, take **all open issues**, including ones already labeled `needs-info` or `ready-for-human`: each is a candidate to promote. Include a PR only when the user names it; treat it as an issue with attached code.
+Use the tracker the user names. Otherwise pick the CLI from the repository's remote host and confirm its login as [pr-host](../pr-host/SKILL.md) describes (`gh` for GitHub, `gt` for Forgejo and Gitea). For any other tracker, ask how to reach it (CLI, MCP tool, or API). With no issues named, take **all open issues**, including ones already labeled `needs-info` or `ready-for-human`: each is a candidate to promote. Include a PR only when the user names it; treat it as an issue with attached code.
 
 ### 2. Gather context
 

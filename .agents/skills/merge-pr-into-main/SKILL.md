@@ -12,50 +12,42 @@ Merge the selected PR autonomously. Never create a PR, bypass repository protect
 ## Select and inspect
 
 1. Resolve the target from an explicit PR argument, then session context, then the current branch. Never silently choose the first PR in a list.
-2. Identify the provider from the target URL or its base-repository remote, not CLI precedence. Match that host to `gh auth status --hostname <host>` or `gt auth status --host <host> --json host,user,credential_available`; stop if unsupported or unauthenticated.
-3. Record the PR URL, base repository (as `BASE_REPO`, `OWNER/REPO`)/default branch/ref, head repository/ref, and head SHA; compare those identities with `git remote -v`. If the checkout matches neither repository, operate remotely and skip local cleanup.
+2. Load it once through [pr-host](../pr-host/SKILL.md), which picks the host CLI and stops with exit 4 when it has no login for the host:
+
+   ```bash
+   node ~/.agents/skills/pr-host/scripts/pr.ts context "$PR" > .tmp/merge-context.json
+   ```
+
+   Record `url`, `base.repo` and `base.ref`, `head.repo`, `head.ref` and `head.remote`, and `head.sha` as `HEAD_SHA`. The context already holds the state, checks, threads and linked issues; skip re-reading them through MCP or `pr view`. When `base.remote` and `head.remote` are both `null`, the checkout matches neither repository: operate remotely and skip local cleanup.
+
+3. Confirm `base.ref` is the repository's default branch (`gh repo view --json defaultBranchRef`, `gt repo view --json default_branch`) and `head.ref` is not.
 4. Inspect `git status --short` and `git worktree list --porcelain`. Leave unrelated changes and all worktrees untouched.
-
-GitHub:
-
-```bash
-gh pr view "$PR" --json number,title,url,body,state,isDraft,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository,mergeable,mergeStateStatus,reviewDecision,reviewRequests,latestReviews,statusCheckRollup,closingIssuesReferences
-gh pr checks "$PR"
-```
-
-Forgejo/Gitea (`gt`, the Gitea CLI, formerly `tea`):
-
-```bash
-gt pr view "$PR" --repo "$BASE_REPO" --json number,title,url,state,draft,body,mergeable,base,head,head_repo,head_sha,review_decision,reviews,comments
-gt pr checks "$PR" --repo "$BASE_REPO"
-```
 
 ## Validate and merge
 
-Require an open, non-draft PR into the repository's actual default branch, with a non-default head, expected pushed head SHA, satisfied review requirements, no unresolved blocking feedback, passing required checks, and no conflicts.
+Merge only a PR that is **merge-ready as defined in [babysit-pr](../babysit-pr/SKILL.md), at `HEAD_SHA`**, with its review requirements met. When it is not, hand it to `babysit-pr`, then reload the context and record the new `HEAD_SHA`.
 
-Use `babysit-pr` for pending or failed checks, feedback, or conflicts. After every push, inspect the diff, run relevant local checks, and repeat the full PR validation. Merge only the final reviewed SHA.
-
-Choose the merge method from project docs, then PR history, then the host default. Do not ask about method. For GitHub, guard against a head change:
+Choose the merge method from project docs, then PR history, then the host default. Do not ask about method. Both CLIs refuse to merge if the head moved past the SHA you validated:
 
 ```bash
-gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA" # or --merge/--rebase per convention
+gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"         # or --merge/--rebase
+gt pr merge "$PR" --squash --match-head-commit "$HEAD_SHA" --yes   # exits 6 if the head moved
 ```
 
-For Forgejo/Gitea, recheck the head immediately before `gt pr merge`, which has no head-SHA guard. Wait for any merge queue and confirm the merged state and resulting commit before cleanup.
+On exit 6 or a head-mismatch error, reload the context and validate again. Wait for any merge queue, then confirm the merged state and merge commit with `pr.ts context` before cleanup.
 
 ## Clean up
 
-- **Remote branch:** delete through the provider using only the recorded head repository and ref. Never infer the remote from the branch name or assume `origin` owns it. If deletion is unauthorized or protected, leave it and report why.
-- **Local branch:** delete only when its tip equals the final PR head SHA, it is verified to track that head repository/ref, and no worktree has it checked out. Otherwise leave it and report why.
-- **Issues:** use provider-linked issues or explicit links in the PR as authoritative. Branch names and commits may only discover candidates. Close an issue only when this PR completes its documented scope; if partial, comment with what landed and remains. Leave unrelated issues untouched.
+- **Remote branch:** delete it through the host using only the recorded `head.repo` and `head.ref`, never a remote inferred from the branch name. When deletion is unauthorized or protected, leave it and report why.
+- **Local branch:** delete only when its tip equals `HEAD_SHA`, it tracks `head.remote`/`head.ref`, and no worktree has it checked out. Otherwise leave it and report why.
+- **Issues:** take them from the context's `linkedIssues`, which the host links or the PR body references. Each entry has `closes` and `state`; reload the context after merging to see which the host closed. Close a still-open `closes: true` issue once this PR completes its documented scope (`gh issue close`, `gt issue close`); if partial, comment with what landed and what remains. Leave `closes: false` references unless the PR clearly finishes them, and leave unrelated issues untouched.
 
 ## Ask only when
 
 - The target is missing or ambiguous, the base is not the default branch, or the head is the default branch.
 - The PR is a draft without explicit merge instruction, or a required gate remains blocked after `babysit-pr`.
 - A conflict, review request, or issue-completion decision is semantic or unclear.
-- Credentials/provider support are missing, or local changes cannot be avoided safely.
+- Credentials or host support are missing, or local changes cannot be avoided safely.
 
 ## Report
 

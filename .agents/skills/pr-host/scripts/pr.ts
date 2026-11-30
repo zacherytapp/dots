@@ -1,0 +1,502 @@
+#!/usr/bin/env node
+/**
+ * One interface to a pull request on GitHub (`gh`) or Forgejo/Gitea (`gt`), with the CLI chosen
+ * by the remote's host rather than by what is installed. Prints JSON (or a URL for `comment`).
+ *
+ *   node pr.ts context [PR] [--remote <name>]
+ *   node pr.ts checks [PR] [--wait] [--sha <sha>] [--remote <name>]
+ *   node pr.ts comment --marker <m> --body-file <f> [PR | --issue <n>] [--remote <name>]
+ *   node pr.ts review --marker <m> --body-file <f> [--comments-file <f>] [--request-changes] [PR]
+ *
+ * PR is a number, URL or head branch; without one, the current branch's PR. `--remote` picks the
+ * remote that hosts the PR (default: `upstream`, else `origin`, else the only remote).
+ * `review` posts as the host's review agent, else falls back to your marker comment.
+ * Exit codes: 1 failure, 2 usage, 4 no login, 6 the PR head is not `--sha`, 8 checks pending.
+ */
+
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  type Check,
+  type Cli,
+  type Host,
+  type PullSummary,
+  type Repo,
+  type ReviewEvent,
+  type Run,
+  type Thread,
+  type View,
+  ExitError,
+  gh,
+  gt,
+} from "./hosts.ts";
+
+export { ExitError, type PullSummary, type Result, type Run } from "./hosts.ts";
+
+export interface Remote {
+  name: string;
+  host: string;
+  repo: string;
+}
+/** The base repository a PR lives in, the CLI and login for its host, and the local remotes. */
+export interface Target extends Repo {
+  host: string;
+  cli: Host;
+  login: string | null;
+  selector: string;
+  remotes: Remote[];
+}
+export interface Checks {
+  /** `required` unless the base branch requires no checks; then every check counts */
+  scope: "required" | "all";
+  state: "pass" | "fail" | "pending" | "none";
+  failing: string[];
+  pending: string[];
+}
+export interface LinkedIssue {
+  repo: string;
+  number: number;
+  /** The PR closes it on merge (closing keyword or host link) rather than only mentioning it */
+  closes: boolean;
+  state: string | null;
+  title: string | null;
+  url: string | null;
+}
+export interface Context {
+  host: string;
+  cli: Cli;
+  login: string | null;
+  number: number;
+  title: string;
+  url: string;
+  state: View["state"];
+  draft: boolean;
+  mergeable: boolean | null;
+  base: { repo: string; ref: string; remote: string | null };
+  head: { repo: string | null; ref: string; sha: string; remote: string | null };
+  reviewDecision: string | null;
+  checks: Checks;
+  unresolvedThreads: Thread[];
+  linkedIssues: LinkedIssue[];
+}
+
+// ---------- remotes and references ----------
+
+/** Host and OWNER/REPO of an scp-style, ssh:// or http(s):// git remote URL. */
+export function parseRemoteUrl(url: string): { host: string; repo: string } | null {
+  const m =
+    url.match(/^[a-z+]+:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/i) ??
+    url.match(/^(?:[^@/]+@)?([^/:]+):(?!\/)(.+?)(?:\.git)?\/?$/);
+  if (!m) return null;
+  const repo = m[2].split("/").slice(-2).join("/");
+  return repo.includes("/") ? { host: m[1].toLowerCase(), repo } : null;
+}
+
+export function parseRemotes(remoteV: string): Remote[] {
+  const remotes: Remote[] = [];
+  for (const line of remoteV.split("\n")) {
+    const [name, url, kind] = line.split(/\s+/);
+    const parsed = kind === "(fetch)" ? parseRemoteUrl(url) : null;
+    if (parsed) remotes.push({ name, ...parsed });
+  }
+  return remotes;
+}
+
+/** The local remote whose URL is OWNER/REPO, preferring one on the same host. */
+export function remoteFor(remotes: Remote[], host: string, repo: string | null): string | null {
+  if (!repo) return null;
+  const same = remotes.filter((r) => r.repo.toLowerCase() === repo.toLowerCase());
+  return (same.find((r) => r.host === host) ?? same[0])?.name ?? null;
+}
+
+function pickRemote(remotes: Remote[], name?: string): Remote {
+  const found = name
+    ? remotes.find((r) => r.name === name)
+    : (remotes.find((r) => r.name === "upstream") ??
+      remotes.find((r) => r.name === "origin") ??
+      (remotes.length === 1 ? remotes[0] : undefined));
+  if (!found) {
+    throw new ExitError(
+      name ? `no remote named ${name}` : "cannot tell which remote hosts the PR; pass --remote",
+      2,
+    );
+  }
+  return found;
+}
+
+const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*$/i;
+const REFERENCE =
+  /https?:\/\/([^/\s]+)\/([\w.-]+\/[\w.-]+)\/issues\/(\d+)|(?<![\w/#])(?:([\w.-]+\/[\w.-]+))?#(\d+)\b/g;
+
+/** Issue references in a PR body: `#N`, `OWNER/REPO#N` and issue URLs on the same host. */
+export function issueRefs(body: string, host: string, repo: string) {
+  const text = body
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/```[\s\S]*?```/g, "")
+    .replace(/`[^`\n]*`/g, "");
+  const refs = new Map<string, { repo: string; number: number; closes: boolean }>();
+  for (const m of text.matchAll(REFERENCE)) {
+    if (m[1] && m[1].toLowerCase() !== host) continue;
+    const ref = { repo: m[2] ?? m[4] ?? repo, number: Number(m[3] ?? m[5]) };
+    const closes = CLOSING.test(text.slice(text.lastIndexOf("\n", m.index) + 1, m.index));
+    const key = `${ref.repo.toLowerCase()}#${ref.number}`;
+    refs.set(key, { ...ref, closes: closes || (refs.get(key)?.closes ?? false) });
+  }
+  return [...refs.values()];
+}
+
+// ---------- target ----------
+
+function hostname(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return url.toLowerCase();
+  }
+}
+
+/** Picks the host from the PR URL or remote, then `gh` or `gt` by which has a login for it. */
+export function resolveTarget(run: Run, opts: { pr?: string; remote?: string }): Target {
+  const remotes = parseRemotes(run("git", ["remote", "-v"]).stdout);
+  const url = opts.pr?.match(/^https?:\/\/([^/]+)\/([^/]+\/[^/]+)\/pulls?\/(\d+)/);
+  const { host, repo } = url
+    ? { host: url[1].toLowerCase(), repo: url[2] }
+    : pickRemote(remotes, opts.remote);
+  const selector = url
+    ? url[3]
+    : (opts.pr?.replace(/^#/, "") ?? run("git", ["branch", "--show-current"]).stdout.trim());
+  const common = { host, repo, selector, remotes };
+
+  type GhAccount = { state: string; active: boolean; login: string };
+  const ghStatus = run("gh", ["auth", "status", "--json", "hosts"]);
+  const ghHosts = ghStatus.code === 0 ? JSON.parse(ghStatus.stdout).hosts : {};
+  const ghAccounts = ((ghHosts[host] ?? []) as GhAccount[]).filter((a) => a.state === "success");
+  if (host === "github.com" || ghAccounts.length) {
+    if (!ghAccounts.length) throw new ExitError(`gh has no login for ${host}: gh auth login`, 4);
+    const login = (ghAccounts.find((a) => a.active) ?? ghAccounts[0]).login;
+    return { ...common, cli: gh, login, base: host };
+  }
+
+  type GtAccount = { host: string; user: string; active: boolean; credential_available: boolean };
+  const gtStatus = run("gt", ["auth", "status", "--json", "host,user,active,credential_available"]);
+  const gtAccounts = (gtStatus.code === 0 ? JSON.parse(gtStatus.stdout) : []) as GtAccount[];
+  const matches = gtAccounts.filter((a) => a.credential_available && hostname(a.host) === host);
+  const account = matches.find((a) => a.active) ?? matches[0];
+  if (account) {
+    return { ...common, cli: gt, login: account.user, base: account.host.replace(/\/+$/, "") };
+  }
+  // gt keeps its login in the system keyring, which sandboxed agent shells may not reach
+  const env = envLogin(run, ENV_LOGINS.user, host);
+  if (env) return { ...common, cli: gt, ...env };
+  throw new ExitError(
+    `neither gh nor gt has a login for ${host}; log in, or use the host's MCP server`,
+    4,
+  );
+}
+
+/**
+ * `gt` wrappers that log in from `with-secrets` through the environment instead of the keyring:
+ * `tea` as you, `gt-reviewer` as the review agent (both in the dots repo's .local/bin).
+ */
+export const ENV_LOGINS = {
+  user: path.join(os.homedir(), ".local", "bin", "tea"),
+  reviewer: path.join(os.homedir(), ".local", "bin", "gt-reviewer"),
+};
+
+/** The login a `gt` wrapper holds for `host`, or null when it has none there. */
+export function envLogin(
+  run: Run,
+  bin: string,
+  host: string,
+): { login: string; base: string; bin: string } | null {
+  const status = run(bin, ["auth", "status", "--json", "host,active"]);
+  if (status.code !== 0) return null;
+  const active = (JSON.parse(status.stdout) as { host: string; active: boolean }[]).find(
+    (a) => a.active,
+  );
+  if (!active || hostname(active.host) !== host) return null;
+  const user = run(bin, ["api", "user", "--jq", ".login"]);
+  const login = user.code === 0 ? user.stdout.trim() : "";
+  return login ? { login, base: active.host.replace(/\/+$/, ""), bin } : null;
+}
+
+function view(run: Run, t: Target, selector = t.selector): View {
+  if (!selector) throw new ExitError("no current branch (detached HEAD): name the PR", 2);
+  return t.cli.view(run, t, selector);
+}
+
+// ---------- commands ----------
+
+function summarize(checks: Check[], scope: Checks["scope"]): Checks {
+  const failing = checks.filter((c) => c.outcome === "fail").map((c) => c.name);
+  const pending = checks.filter((c) => c.outcome === "pending").map((c) => c.name);
+  const state = !checks.length
+    ? "none"
+    : failing.length
+      ? "fail"
+      : pending.length
+        ? "pending"
+        : "pass";
+  return { scope, state, failing, pending };
+}
+
+function readChecks(run: Run, t: Target, number: number): Checks {
+  const required = t.cli.checks(run, t, number, true);
+  return required
+    ? summarize(required, "required")
+    : summarize(t.cli.checks(run, t, number, false) ?? [], "all");
+}
+
+function readIssues(run: Run, t: Target, v: View): LinkedIssue[] {
+  const same = (a: { repo: string; number: number }, b: { repo: string; number: number }) =>
+    a.repo.toLowerCase() === b.repo.toLowerCase() && a.number === b.number;
+  const refs = issueRefs(v.body, t.host, t.repo).filter(
+    (r) => !same(r, { repo: t.repo, number: v.number }),
+  );
+  for (const c of v.closing) {
+    const found = refs.find((r) => same(r, c));
+    if (found) found.closes = true;
+    else refs.push({ ...c, closes: true });
+  }
+  return refs.flatMap((ref) => {
+    const issue = t.cli.issue(run, { ...t, repo: ref.repo }, ref.number);
+    if (issue?.pull) return [];
+    return [
+      { ...ref, state: issue?.state ?? null, title: issue?.title ?? null, url: issue?.url ?? null },
+    ];
+  });
+}
+
+export function context(run: Run, t: Target): Context {
+  const v = view(run, t);
+  return {
+    host: t.host,
+    cli: t.cli.cli,
+    login: t.login,
+    number: v.number,
+    title: v.title,
+    url: v.url,
+    state: v.state,
+    draft: v.draft,
+    mergeable: v.mergeable,
+    base: { repo: t.repo, ref: v.baseRef, remote: remoteFor(t.remotes, t.host, t.repo) },
+    head: {
+      repo: v.headRepo,
+      ref: v.headRef,
+      sha: v.headSha,
+      remote: remoteFor(t.remotes, t.host, v.headRepo),
+    },
+    reviewDecision: v.reviewDecision,
+    checks: readChecks(run, t, v.number),
+    unresolvedThreads: t.cli.threads(run, t, v.number),
+    linkedIssues: readIssues(run, t, v),
+  };
+}
+
+export interface ChecksResult extends Checks {
+  number: number;
+  sha: string;
+}
+
+/** Reads, or with `wait` waits for, the checks of the PR head; `sha` guards against a new push. */
+export function checks(
+  run: Run,
+  t: Target,
+  opts: { wait?: boolean; sha?: string; sleep?: (ms: number) => void },
+): ChecksResult {
+  const v = view(run, t);
+  const guard = (sha: string) => {
+    if (opts.sha && !sha.startsWith(opts.sha)) {
+      throw new ExitError(`PR #${v.number} head is ${sha}, not ${opts.sha}`, 6);
+    }
+  };
+  guard(v.headSha);
+  let summary = readChecks(run, t, v.number);
+  if (opts.wait) {
+    // Checks can take a minute to register after a push
+    const sleep = opts.sleep ?? sleepSync;
+    for (let tries = 0; summary.state === "none" && tries < 12; tries++) {
+      sleep(10_000);
+      summary = readChecks(run, t, v.number);
+    }
+    if (summary.state === "pending") {
+      t.cli.watch(run, t, v.number, summary.scope === "required");
+      summary = readChecks(run, t, v.number);
+    }
+    guard(view(run, t, String(v.number)).headSha);
+  }
+  return { number: v.number, sha: v.headSha, ...summary };
+}
+
+/** The comment tag for a marker: `review-code:review` becomes `<!-- review-code:review -->`. */
+export function markerTag(marker: string): string {
+  return marker.startsWith("<!--") ? marker : `<!-- ${marker} -->`;
+}
+
+/** Updates the caller's comment carrying the marker, or creates one; returns its URL. */
+export function comment(
+  run: Run,
+  t: Target,
+  opts: { marker: string; body: string; issue?: number },
+): string {
+  const number = opts.issue ?? view(run, t).number;
+  const tag = markerTag(opts.marker);
+  const body = opts.body.includes(tag) ? opts.body : `${tag}\n\n${opts.body}`;
+  const mine = t.cli
+    .comments(run, t, number)
+    .find((c) => c.body.includes(tag) && (!t.login || c.author === t.login));
+  return t.cli.saveComment(run, t, number, mine?.id ?? null, body);
+}
+
+export interface ReviewResult {
+  /** `reviewer`: a review by the agent account; `user`: your marker comment, the fallback */
+  as: "reviewer" | "user";
+  login: string | null;
+  url: string;
+  /** Why the agent did not review, when `as` is `user` */
+  reason?: string;
+}
+
+/** The agent's target for this PR, or why it cannot review it. */
+function reviewerTarget(run: Run, t: Target, selector: string): Target | string {
+  if (!t.cli.review) return `no review agent for ${t.host}`;
+  const env = envLogin(run, ENV_LOGINS.reviewer, t.host);
+  if (!env) return `gt-reviewer has no login for ${t.host}`;
+  if (env.login === t.login) return `gt-reviewer logs in as you (${t.login})`;
+  const agent = { ...t, ...env };
+  try {
+    t.cli.view(run, agent, selector);
+  } catch {
+    return `${env.login} cannot see ${t.repo}; add it as a collaborator`;
+  }
+  return agent;
+}
+
+/**
+ * Reviews the PR as the agent account (inline comments included) when the host has one that can
+ * see it; otherwise upserts your marker comment with the body, so the findings always land.
+ */
+export function review(
+  run: Run,
+  t: Target,
+  opts: { marker: string; body: string; event: ReviewEvent; commentsFile?: string },
+): ReviewResult {
+  const v = view(run, t);
+  const tag = markerTag(opts.marker);
+  const body = opts.body.includes(tag) ? opts.body : `${tag}\n\n${opts.body}`;
+  const agent = reviewerTarget(run, t, String(v.number));
+  if (typeof agent === "string") {
+    const url = comment(run, t, { marker: opts.marker, body, issue: v.number });
+    return { as: "user", login: t.login, url, reason: agent };
+  }
+  const url = t.cli.review!(run, agent, v.number, { ...opts, body });
+  return { as: "reviewer", login: agent.login, url: url || v.url };
+}
+
+/** Every PR of the target's repository, for matching branches to PRs. */
+export function listPulls(run: Run, t: Target): PullSummary[] {
+  return t.cli.pulls(run, t);
+}
+
+// ---------- CLI ----------
+
+export function commandRunner(cwd?: string): Run {
+  return (cmd, args, opts = {}) => {
+    const r = spawnSync(cmd, args, {
+      cwd,
+      input: opts.input,
+      encoding: "utf8",
+      maxBuffer: 1 << 28,
+      stdio: [
+        opts.input === undefined ? "ignore" : "pipe",
+        opts.stream ? 2 : "pipe",
+        opts.stream ? 2 : "pipe",
+      ],
+      env: { ...process.env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1", GIT_TERMINAL_PROMPT: "0" },
+    });
+    return {
+      code: r.status ?? 1,
+      stdout: r.stdout ?? "",
+      stderr: r.stderr ?? r.error?.message ?? "",
+    };
+  };
+}
+
+function sleepSync(ms: number) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+const USAGE = `usage:
+  pr.ts context [PR] [--remote <name>]
+  pr.ts checks [PR] [--wait] [--sha <sha>] [--remote <name>]
+  pr.ts comment --marker <m> --body-file <f> [PR | --issue <n>] [--remote <name>]
+  pr.ts review --marker <m> --body-file <f> [--comments-file <f>] [--request-changes] [PR] [--remote <name>]`;
+const VALUE_FLAGS = ["remote", "sha", "marker", "body-file", "issue", "comments-file"];
+const BOOLEAN_FLAGS = ["wait", "request-changes"];
+
+export function main(argv: string[], run: Run): { stdout: string; code: number } {
+  const [command, ...rest] = argv;
+  const flags = new Map<string, string>();
+  const positional: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const name = rest[i].startsWith("--") ? rest[i].slice(2) : null;
+    if (name && BOOLEAN_FLAGS.includes(name)) flags.set(name, "");
+    else if (name && VALUE_FLAGS.includes(name) && rest[i + 1] !== undefined)
+      flags.set(name, rest[++i]);
+    else if (name) throw new ExitError(USAGE, 2);
+    else positional.push(rest[i]);
+  }
+  const pr = positional[0];
+  if (positional.length > 1) throw new ExitError(USAGE, 2);
+  const target = () => resolveTarget(run, { pr, remote: flags.get("remote") });
+
+  switch (command) {
+    case "context":
+      return { stdout: JSON.stringify(context(run, target()), null, 2), code: 0 };
+    case "checks": {
+      const result = checks(run, target(), { wait: flags.has("wait"), sha: flags.get("sha") });
+      const code = { fail: 1, pending: 8, pass: 0, none: 0 }[result.state];
+      return { stdout: JSON.stringify(result, null, 2), code };
+    }
+    case "comment": {
+      const marker = flags.get("marker");
+      const bodyFile = flags.get("body-file");
+      const issue = flags.get("issue");
+      if (!marker || !bodyFile || (issue && pr)) throw new ExitError(USAGE, 2);
+      const body = fs.readFileSync(bodyFile === "-" ? 0 : bodyFile, "utf8");
+      const url = comment(run, target(), {
+        marker,
+        body,
+        issue: issue ? Number(issue) : undefined,
+      });
+      return { stdout: url, code: 0 };
+    }
+    case "review": {
+      const marker = flags.get("marker");
+      const bodyFile = flags.get("body-file");
+      if (!marker || !bodyFile) throw new ExitError(USAGE, 2);
+      const result = review(run, target(), {
+        marker,
+        body: fs.readFileSync(bodyFile === "-" ? 0 : bodyFile, "utf8"),
+        event: flags.has("request-changes") ? "request_changes" : "comment",
+        commentsFile: flags.get("comments-file"),
+      });
+      return { stdout: JSON.stringify(result, null, 2), code: 0 };
+    }
+    default:
+      throw new ExitError(USAGE, 2);
+  }
+}
+
+if (import.meta.main) {
+  try {
+    const { stdout, code } = main(process.argv.slice(2), commandRunner());
+    console.log(stdout);
+    process.exitCode = code;
+  } catch (error) {
+    console.error(`pr: ${(error as Error).message}`);
+    process.exitCode = error instanceof ExitError ? error.code : 1;
+  }
+}

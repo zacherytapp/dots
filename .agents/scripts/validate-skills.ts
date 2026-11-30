@@ -37,6 +37,7 @@ const upstream = [
   "domain-modeling",
   "research",
   "claude-handoff",
+  "pr",
 ];
 const installed = new Set([...skillNames, ...upstream]);
 // Skills only the user can start (Claude Code hides them from the model's Skill tool)

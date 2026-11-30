@@ -9,91 +9,49 @@ user-invocable: true
 
 Package committed work into a pull request that is easy to understand, review, and merge.
 
-## 1. Prepare the Branch
+## 1. Prepare the branch
 
 - Read the user's request, repository instructions, and pull request template.
-- Identify the base repository, its matching remote, and the actual base branch from provider/project context. Fetch that remote, then inspect `<base-remote>/<base>..HEAD`; never assume `origin` owns the base.
-- Review the full diff and confirm the branch contains only the intended work.
-- Rebase or merge the current base according to project convention. Ask before rewriting shared history.
-- Squash fixup commits. Prefer a compact history; retain separate logical commits only when the project benefits from them.
-- Determine the host from the remote and project context: use `gh` for GitHub and `gt` (the Gitea CLI, formerly `tea`) for Forgejo/Gitea. Ask if ambiguous.
+- Pick the host CLI and remotes as [pr-host](../pr-host/SKILL.md) describes: the **base remote** is the one whose URL is the repository the PR targets, the **head remote** is one you can push to, and they differ on a fork. Resolve the base branch from the host (`gh repo view --json defaultBranchRef`, `gt repo view --json default_branch`) unless the user names another. Fetch the base remote, then inspect `<base-remote>/<base>..HEAD`.
+- Review the full diff and confirm the branch holds only the intended work.
+- Rebase or merge the current base by project convention; ask before rewriting shared history. Squash fixup commits.
 
-## 2. Write the Title
+Done when the branch is current with the base and its diff is exactly the intended change.
 
-Unless the repository requires another format, use `<type>(<scope>): <plain-language outcome>`. Omit the scope only when no concise, recognizable area applies.
+## 2. Write the title
 
-| Type       | Use                                                     |
-| ---------- | ------------------------------------------------------- |
-| `feat`     | New feature                                             |
-| `fix`      | Bug fix                                                 |
-| `refactor` | Code change that neither fixes a bug nor adds a feature |
-| `docs`     | Documentation only                                      |
-| `test`     | Adding or fixing tests                                  |
-| `chore`    | Build, CI, dependencies, or tooling                     |
-| `perf`     | Performance improvement                                 |
+Use the repository's format, else the Conventional Commits fallback in [review-and-commit](../review-and-commit/SKILL.md) as `<type>(<scope>): <plain-language outcome>`, e.g. `fix(shared): prevent duplicate checkout submissions`. The text after the prefix names the outcome a reader cares about, in plain words.
 
-Examples:
+## 3. Write the description
 
-- `feat(web): add dark mode toggle to settings`
-- `fix(shared): prevent duplicate checkout submissions`
-- `refactor(auth): move authentication checks into shared middleware`
+Use the repository's PR template when there is one; otherwise follow Matt Pocock's `pr` skill. On top of either:
 
-Keep the text after the prefix short and understandable. Avoid vague wording, unexplained acronyms, internal identifiers, and implementation details.
+- Quote the user's own words about what the work resolves or relates to, adding a plain explanation where needed rather than rewording them.
+- Write `Closes #123` only when the PR fully resolves the issue; otherwise `Related to #123`. Link only relationships that exist.
+- State exactly which checks ran; name any check that did not run, and why.
 
-## 3. Write the Description
+## 4. Self-review
 
-- Explain what changed and why before how it was implemented.
-- Copy the user's exact words about what the work resolves or relates to whenever possible. If context is needed, quote those words and add a plain explanation rather than replacing them with jargon.
-- Use short sentences and concrete terms. Explain unavoidable technical terms.
-- Use `Closes #123` only when the work fully resolves the issue; otherwise use `Related to #123`. Never invent a relationship.
-- Use the repository template when present. Otherwise use only the applicable sections below; remove placeholders and empty sections.
+- Read every line of the diff and match every claim in the description against it.
+- Remove debug output, stale TODOs, commented-out code, secrets, `.env` files, and accidental changes.
+- Run the project's tests, type checks, and lint as its docs and scripts define them. Report only checks that ran.
 
-```markdown
-## Summary
+Done when the title and first paragraph make sense to someone who has not read the code.
 
-What changed and why, in plain language.
+## 5. Create the pull request
 
-Closes #123
-
-## Changes
-
-- Concrete change and its effect
-
-## Test Plan
-
-- [ ] Check performed and expected result
-```
-
-State exactly what was tested. If a check was not run, say so and explain why.
-
-## 4. Self-Review
-
-- Read every line of the diff and compare every description claim with it.
-- Remove debug output, stale TODOs, commented-out code, boilerplate, jargon, and repetition.
-- Check for secrets, `.env` files, lockfile conflicts, and accidental changes.
-- Run applicable tests, type checks, and lint commands, such as `npm test`, `npx tsc --noEmit`, and `npm run lint`. Never claim an unrun check passed.
-- Ensure the title and first paragraph make sense without reading the code.
-
-## 5. Create the Pull Request
-
-Resolve the writable head remote separately from the base remote. Push with `git push -u <head-remote> HEAD`, save the reviewed body to `$body_file`, and use the detected host:
+Push with `git push -u <head-remote> HEAD`, save the reviewed body to `$body_file`, and create the PR with the host's CLI. `$head` is the branch name, or `OWNER:BRANCH` when it lives on a fork.
 
 ```bash
 # GitHub
-gh pr create --base "$base" --head "$branch" --title "$title" --body-file "$body_file"
+gh pr create --repo "$base_repo" --base "$base" --head "$head" \
+  --title "$title" --body-file "$body_file"
 
 # Forgejo or Gitea; --yes skips gt's confirmations, --json url prints the new PR's URL
-gt pr create --remote <base-or-provider-remote> --base "$base" --head "$branch" \
+gt pr create --remote "$base_remote" --base "$base" --head "$head" \
   --title "$title" --body-file "$body_file" --yes --json url
 ```
 
-Always use `gt pr create` for Forgejo/Gitea; never use `gh` or a browser fallback. Capture the pull request URL.
+Request the code owners or domain reviewers the repository names, and add labels only after confirming they exist. Use a draft when the user wants early feedback.
 
-## 6. Make Review Easier
-
-- Request appropriate code owners or domain reviewers. Add labels only after verifying they exist and match repository workflow; provider approval or requested-changes states are reviews, not labels.
-- Note dependencies. For changes over 400 lines, explain the best review order.
-- Add screenshots or recordings for visible changes and use a draft for early feedback.
-- Aim for fewer than 300 changed lines; split larger work into focused or stacked pull requests when practical.
-
-Return the PR URL, base and head identities, and checks run while preparing it. Do not wait for CI, process review feedback, or resolve conflicts; hand those responsibilities to `babysit-pr` when requested or when the caller composes the full PR lifecycle.
+Return the PR URL, base and head (repository and branch), and the checks run. CI, review feedback and conflicts belong to [babysit-pr](../babysit-pr/SKILL.md); hand off to it when the user asks or when the caller runs the full PR lifecycle.
