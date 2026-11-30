@@ -1,5 +1,6 @@
 1password
 1password-cli
+antigravity
 bluebubbles-bin
 burpsuite
 google-chrome

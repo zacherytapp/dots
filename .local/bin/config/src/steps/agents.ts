@@ -4,15 +4,16 @@
 //   herdr        herdr, plus its Claude Code integration (~/.claude/hooks/herdr-agent-state.sh)
 //   agents       plannotator (binary), pi and the pi packages in .pi/agent/settings.json,
 //                opencode, codex, then Matt Pocock's and plannotator's skills for each
-//                harness (see installAgentSkills), Claude Code's user-scope MCP servers
-//                (see claudeMcpServers), then a check that the stowed skills,
+//                harness, Antigravity included (see installAgentSkills), the MCP
+//                servers for Claude Code (see claudeMcpServers) and Antigravity
+//                (see antigravityMcpServers), then a check that the stowed skills,
 //                rules and TypeScript hooks are linked and that hook-doctor finds
 //                everything the hooks need
 //
 // ~/.claude/settings.json is a link into the repo once stowed, so nothing here
 // may rewrite it; claudeStatusline only adds statusLine to a file that lacks it.
 
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { basename, join } from "node:path";
 import { note, warn } from "../lib/log.ts";
 import { fetchText } from "../lib/net.ts";
@@ -187,10 +188,13 @@ function installCodex(ctx: Context): void {
 //   Codex         plugin (mattpocock marketplace)  npx skills
 //   Pi            npx skills                       pi package (.pi/agent/settings.json) + npx skills
 //   OpenCode      npx skills                       plugin in .config/opencode/opencode.jsonc + npx skills
+//   Antigravity   links to the npx skills          links to the npx skills
 //
 // The skills CLI keeps Codex, Pi and OpenCode skills in ~/.agents/skills, the
 // directory the repo's own skills are stowed into, so a skill already there
 // (one of ours, or installed before) is never reinstalled or overwritten.
+// Antigravity reads none of the shared directories, so linkAntigravitySkills
+// links every skill from ~/.agents/skills and ~/.claude/skills into its own.
 
 /** Pinned so a new machine gets the CLI these steps were tested with. */
 export const SKILLS_CLI = "skills@1.9.0";
@@ -298,7 +302,8 @@ function installCodexPlugin(ctx: Context): void {
 // MCP servers. opencode (.config/opencode/opencode.jsonc) and pi
 // (.pi/agent/mcp-adapter.json) get theirs from stowed files; Claude Code keeps
 // user-scope servers in ~/.claude.json, which isn't stowed, so they're added
-// with `claude mcp add-json`. Keep the three lists in step. Tokens come from
+// with `claude mcp add-json`; Antigravity's ~/.gemini/config/mcp_config.json
+// isn't stowed either (see antigravityMcpServers). Keep the four lists in step. Tokens come from
 // with-secrets through the two wrappers, never from this file.
 
 /** Claude Code's user-scope MCP servers, as `claude mcp add-json` takes them. */
@@ -322,6 +327,7 @@ export function claudeMcpServers(home: string): Record<string, object> {
       command: "npx",
       args: ["--prefer-offline", "-y", "chrome-devtools-mcp@1.13.0"],
     },
+    browse: { type: "stdio", command: bin("browse"), args: ["mcp"] },
     forgejo: { type: "stdio", command: bin("forgejo-mcp-claude") },
     context7: {
       type: "http",
@@ -360,6 +366,123 @@ function installClaudeMcpServers(ctx: Context): void {
   }
 }
 
+/**
+ * Antigravity's servers, the same set as claudeMcpServers. It has no
+ * headersHelper, so context7 and github run their official stdio servers
+ * through with-secrets wrappers instead of the hosted HTTP endpoints, and it
+ * doesn't expand ~, so every path is absolute.
+ */
+export function antigravityMcpServers(home: string): Record<string, object> {
+  const bin = (name: string) => join(home, ".local", "bin", name);
+  const servers: Record<string, object> = {};
+  for (const [name, def] of Object.entries(claudeMcpServers(home))) {
+    const { type, ...rest } = def as { type: string };
+    if (type === "stdio") servers[name] = rest;
+  }
+  servers.context7 = { command: bin("context7-mcp-stdio") };
+  servers.github = { command: bin("github-mcp-stdio") };
+  return servers;
+}
+
+/**
+ * ~/.gemini/config/mcp_config.json (its text) with antigravityMcpServers set,
+ * keeping servers added in Antigravity itself; null when nothing changes.
+ */
+export function mergedAntigravityMcpConfig(text: string | null, home: string): string | null {
+  let config: { mcpServers?: Record<string, unknown> } = {};
+  if (text?.trim()) {
+    const parsed = JSON.parse(text) as unknown;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) config = parsed;
+  }
+  const before = JSON.stringify(config);
+  config.mcpServers = { ...config.mcpServers, ...antigravityMcpServers(home) };
+  return JSON.stringify(config) === before ? null : `${JSON.stringify(config, null, 2)}\n`;
+}
+
+function installAntigravityMcpServers(ctx: Context): void {
+  const { user } = ctx;
+  const path = user.path(".gemini", "config", "mcp_config.json");
+  const merged = mergedAntigravityMcpConfig(user.readFile(path), user.home);
+  const names = Object.keys(antigravityMcpServers(user.home)).join(" ");
+  if (merged === null) return note(`antigravity mcp servers already set: ${names}`);
+  user.mkdir(user.path(".gemini", "config"));
+  user.writeFile(path, merged);
+  note(`antigravity mcp servers set in ${path}: ${names}`);
+}
+
+/** Antigravity's global skills directory; it doesn't read ~/.agents/skills or ~/.claude/skills. */
+export function antigravitySkillsDir(home: string): string {
+  return join(home, ".gemini", "config", "skills");
+}
+
+function isLink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+export interface SkillLinkPlan {
+  /** Links to create or repoint, by skill name. */
+  link: { name: string; target: string }[];
+  /** Links in the Antigravity directory whose skill no longer resolves. */
+  remove: string[];
+}
+
+/**
+ * What ~/.gemini/config/skills needs so Antigravity sees every skill the other
+ * harnesses do: a link per skill in ~/.agents/skills (ours, Matt Pocock's,
+ * plannotator's), then ~/.claude/skills for the Claude-only ones. A skill counts
+ * only when its SKILL.md resolves. Real directories there (skills Antigravity
+ * made itself) are never touched.
+ */
+export function antigravitySkillPlan(home: string): SkillLinkPlan {
+  const dest = antigravitySkillsDir(home);
+  const wanted = new Map<string, string>();
+  for (const src of [join(home, ".agents", "skills"), join(home, ".claude", "skills")]) {
+    if (!existsSync(src)) continue;
+    for (const name of readdirSync(src).sort()) {
+      if (!wanted.has(name) && existsSync(join(src, name, "SKILL.md"))) {
+        wanted.set(name, join(src, name));
+      }
+    }
+  }
+  const plan: SkillLinkPlan = { link: [], remove: [] };
+  for (const [name, target] of wanted) {
+    const path = join(dest, name);
+    if (isLink(path) ? readlinkSync(path) !== target : !existsSync(path)) {
+      plan.link.push({ name, target });
+    }
+  }
+  if (existsSync(dest)) {
+    for (const name of readdirSync(dest).sort()) {
+      const path = join(dest, name);
+      if (!wanted.has(name) && isLink(path) && !existsSync(join(path, "SKILL.md"))) {
+        plan.remove.push(name);
+      }
+    }
+  }
+  return plan;
+}
+
+function linkAntigravitySkills(ctx: Context): void {
+  const { user } = ctx;
+  const dest = antigravitySkillsDir(user.home);
+  const plan = antigravitySkillPlan(user.home);
+  if (plan.link.length === 0 && plan.remove.length === 0) {
+    return note(`antigravity skills already linked in ${dest}`);
+  }
+  user.mkdir(dest);
+  for (const { name, target } of plan.link) user.run("ln", ["-sfn", target, join(dest, name)]);
+  if (plan.remove.length > 0)
+    user.run(
+      "rm",
+      plan.remove.map((n) => join(dest, n)),
+    );
+  note(`antigravity skills: linked ${plan.link.length}, removed ${plan.remove.length} dead`);
+}
+
 export function installAgentSkills(ctx: Context): void {
   installClaudePlugins(ctx);
   installCodexPlugin(ctx);
@@ -367,6 +490,7 @@ export function installAgentSkills(ctx: Context): void {
   npxSkills(ctx, POCOCK_REPO, pocock, ["pi", "opencode"]);
   npxSkills(ctx, POCOCK_REPO, POCOCK_EXTRA_SKILLS, ["claude-code", "codex", "pi", "opencode"]);
   npxSkills(ctx, PLANNOTATOR_REPO, PLANNOTATOR_SKILLS, ["claude-code", "codex", "pi", "opencode"]);
+  if (ctx.user.which("antigravity")) linkAntigravitySkills(ctx);
 }
 
 export interface LinkProblem {
@@ -443,6 +567,7 @@ export function installAgents(ctx: Context, opts: { opencode: boolean }): void {
   installCodex(ctx);
   installAgentSkills(ctx);
   installClaudeMcpServers(ctx);
+  if (ctx.user.which("antigravity")) installAntigravityMcpServers(ctx);
 
   const problems = agentLinkProblems(ctx.repoDir, ctx.user.home);
   if (problems.length > 0) {

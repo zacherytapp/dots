@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Launches Upstash's context7 MCP server over stdio with the key from
+# `with-secrets context7`, for clients that can't run a headersHelper against
+# the hosted server (Antigravity). The key stays out of argv and config.
+# Without a context7 secret it runs keyless (rate-limited), as Claude Code
+# does when its headersHelper finds none.
+set -euo pipefail
+
+prog=${0##*/}
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+
+# Re-exec under with-secrets to get the key, when there is one.
+if [[ -z ${_CONTEXT7_MCP_STDIO_INNER:-} ]]; then
+  export _CONTEXT7_MCP_STDIO_INNER=1
+  if [[ -e $config/credstore/context7.env || -e $config/with-secrets/context7.env ]]; then
+    exec "$HOME/.local/bin/with-secrets" context7 -- "$0" "$@"
+  fi
+  echo "$prog: no context7 secret, running without an API key" >&2
+fi
+
+if [[ -n ${MCP_BEARER_TOKEN:-} ]]; then
+  export CONTEXT7_API_KEY=$MCP_BEARER_TOKEN
+  unset MCP_BEARER_TOKEN
+fi
+
+exec npx --prefer-offline -y @upstash/context7-mcp@4.7.0 --transport stdio "$@"

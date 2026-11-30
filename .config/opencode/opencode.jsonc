@@ -21,6 +21,11 @@
         "type": "local",
         "command": ["npx", "--prefer-offline", "-y", "chrome-devtools-mcp@1.13.0"]
       },
+      // browse (opencode.ai/product/browse) drives a real Chrome through its extension.
+      "browse": {
+        "type": "local",
+        "command": ["{env:HOME}/.local/bin/browse", "mcp"]
+      },
       "forgejo": {
         "type": "local",
         "command": ["{env:HOME}/.local/bin/forgejo-mcp-claude"]

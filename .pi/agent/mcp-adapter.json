@@ -14,6 +14,10 @@
       "command": "npx",
       "args": ["--prefer-offline", "-y", "chrome-devtools-mcp@1.13.0"]
     },
+    "browse": {
+      "command": "~/.local/bin/browse",
+      "args": ["mcp"]
+    },
     "forgejo": {
       "command": "~/.local/bin/forgejo-mcp-claude"
     },

@@ -223,8 +223,12 @@ const AUR = [
 
 const FLATPAKS = ["com.github.tchx84.Flatseal", "app.bluebubbles.BlueBubbles"];
 
-// the forgejo MCP server the agents' MCP configs launch
-const GO_TOOLS = ["git.b4mad.industries/agentic-forges/forgejo-mcp/v3@latest"];
+// the forgejo MCP server the agents' MCP configs launch, and GitHub's stdio
+// server for Antigravity (.local/bin/github-mcp-stdio)
+const GO_TOOLS = [
+  "git.b4mad.industries/agentic-forges/forgejo-mcp/v3@latest",
+  "github.com/github/github-mcp-server/cmd/github-mcp-server@v1.14.0",
+];
 
 const GAMING_CACHY = ["cachyos-gaming-meta", "cachyos-gaming-applications", "protonup-qt"];
 const GAMING_ARCH = [
@@ -475,7 +479,9 @@ export const arch: Distro = {
           installNode(c),
         ),
         step("pmd", "PMD 7 in /opt/pmd", installPmd),
-        step("go", "go tools: the forgejo MCP server", (c) => installGoTools(c, GO_TOOLS)),
+        step("go", "go tools: the forgejo and github MCP servers", (c) =>
+          installGoTools(c, GO_TOOLS),
+        ),
         step("task", "Task (taskfile.dev) as task in ~/.local/bin", installTask),
         step(
           "salesforce",

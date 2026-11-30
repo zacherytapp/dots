@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Launches GitHub's github-mcp-server over stdio with the token from
+# `with-secrets github`, for clients that can't run a headersHelper against
+# the hosted server (Antigravity). The token stays out of argv and config.
+set -euo pipefail
+
+prog=${0##*/}
+
+# Re-exec under with-secrets to get the token.
+if [[ -z ${_GITHUB_MCP_STDIO_INNER:-} ]]; then
+  export _GITHUB_MCP_STDIO_INNER=1
+  exec "$HOME/.local/bin/with-secrets" github -- "$0" "$@"
+fi
+
+[[ -n ${MCP_BEARER_TOKEN:-} ]] || { echo "$prog: MCP_BEARER_TOKEN is empty for 'github'" >&2; exit 1; }
+export GITHUB_PERSONAL_ACCESS_TOKEN=$MCP_BEARER_TOKEN
+unset MCP_BEARER_TOKEN
+
+exec "$HOME/go/bin/github-mcp-server" stdio "$@"
