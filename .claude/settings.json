@@ -1,12 +1,10 @@
 {
   "env": {
+    "DISABLE_TELEMETRY": "1",
+    "DISABLE_ERROR_REPORTING": "1",
+    "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
     "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1"
-  },
-  "attribution": {
-    "commit": "",
-    "pr": "",
-    "sessionUrl": false
   },
   "includeCoAuthoredBy": false,
   "permissions": {
@@ -364,21 +362,6 @@
     "type": "command",
     "command": "~/.claude/statusline/statusline.sh"
   },
-  "alwaysThinkingEnabled": true,
-  "effortLevel": "medium",
-  "modelSettings": {
-    "claude-opus-5-5": {
-      "effortLevel": "medium"
-    }
-  },
-  "tui": "fullscreen",
-  "autoMemoryEnabled": true,
-  "autoDreamEnabled": true,
-  "showThinkingSummaries": true,
-  "theme": "dark",
-  "editorMode": "vim",
-  "agentPushNotifEnabled": true,
-  "skipWorkflowUsageWarning": true,
   "enabledPlugins": {
     "mattpocock-skills@claude-plugins-official": true,
     "plannotator@plannotator": true
@@ -396,5 +379,20 @@
         "repo": "backnotprop/plannotator"
       }
     }
-  }
+  },
+  "alwaysThinkingEnabled": true,
+  "effortLevel": "medium",
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high"
+    }
+  },
+  "tui": "fullscreen",
+  "autoMemoryEnabled": false,
+  "autoDreamEnabled": true,
+  "showThinkingSummaries": true,
+  "skipWorkflowUsageWarning": true,
+  "theme": "dark",
+  "editorMode": "vim",
+  "agentPushNotifEnabled": true
 }
