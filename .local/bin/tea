@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
 # Runs the real tea (gitea-cli 2.x ships it as `gt`) against Forgejo using tea's env login,
-# reading the token and host from `with-secrets forgejo`, so the token never
-# lands in ~/.config/tea/config.yml. Pass --login <name> to use a stored login.
+# reading the token and host from `with-secrets`, so the token never lands in
+# ~/.config/tea/config.yml. Pass --login <name> to use a stored login.
+#
+# The name it runs under picks the account: `tea` is you (`with-secrets forgejo`),
+# `gt-reviewer`, a symlink to this file, is the review agent (`with-secrets forgejo-agent`).
 set -euo pipefail
 
 prog=${0##*/}
 real=/usr/bin/gt
 [[ -x $real ]] || { echo "$prog: $real not found; install gitea-cli" >&2; exit 127; }
 
+case $prog in
+  gt-reviewer) secrets=forgejo-agent ;;
+  *) secrets=forgejo ;;
+esac
+
 if [[ -z ${_TEA_WRAPPER_INNER:-} ]]; then
   export _TEA_WRAPPER_INNER=1
-  exec "$HOME/.local/bin/with-secrets" forgejo -- "$0" "$@"
+  exec "$HOME/.local/bin/with-secrets" "$secrets" -- "$0" "$@"
 fi
 unset _TEA_WRAPPER_INNER
 
