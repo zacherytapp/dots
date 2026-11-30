@@ -3,9 +3,10 @@
  * Inventory a git repository's branches, worktrees, stashes and temp leftovers, and classify
  * every branch against the base (default) branch. Prints JSON.
  *
- *   node inventory.ts [--base <ref>] [--repo <path>]
+ *   node inventory.ts [--base <ref>] [--repo <path>] [--prs]
  *
- * Changes nothing. `git merge-tree --write-tree` adds only unreachable objects, which gc collects.
+ * --prs also asks the host (through pr-host) for every PR of the base remote's repository and adds
+ * each branch's `mergedPr` and `openPr`. Changes nothing. `git merge-tree --write-tree` adds only unreachable objects, which gc collects.
  * Run `git fetch --all --prune` first so remote-tracking refs are current.
  */
 
@@ -13,6 +14,15 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  type PullSummary,
+  ExitError,
+  type Remote,
+  commandRunner,
+  listPulls,
+  parseRemotes,
+  resolveTarget,
+} from "../../pr-host/scripts/pr.ts";
 
 /**
  * landed: every change on the branch is already in base.
@@ -41,6 +51,15 @@ export interface Branch {
   worktree: string | null;
   current: boolean;
   protected: boolean;
+  /** With --prs: the merged PR whose head was exactly this tip */
+  mergedPr?: PullRef | null;
+  /** With --prs: an open PR from this branch */
+  openPr?: PullRef | null;
+}
+
+export interface PullRef {
+  number: number;
+  url: string;
 }
 
 export interface Worktree {
@@ -295,6 +314,28 @@ export function inventory(repo: string, opts: Options = {}): Inventory {
   };
 }
 
+/** Adds each branch's merged PR (head SHA equals its tip) and open PR (same head branch and repo). */
+export function attachPulls(inv: Inventory, remotes: Remote[], pulls: PullSummary[]): Inventory {
+  const repoOf = (remote: string | null) => remotes.find((r) => r.name === remote)?.repo ?? null;
+  const ref = (p: PullSummary | undefined): PullRef | null =>
+    p ? { number: p.number, url: p.url } : null;
+  const newest = (list: PullSummary[]) => list.sort((a, b) => b.number - a.number)[0];
+  const branches = inv.branches.map((b) => {
+    const remote = b.remote ?? b.upstream?.split("/")[0] ?? null;
+    const repo = repoOf(remote);
+    const sameRepo = (p: PullSummary) =>
+      !repo || !p.headRepo || p.headRepo.toLowerCase() === repo.toLowerCase();
+    return {
+      ...b,
+      mergedPr: ref(newest(pulls.filter((p) => p.state === "merged" && p.headSha === b.tip))),
+      openPr: ref(
+        newest(pulls.filter((p) => p.state === "open" && p.headRef === b.name && sameRepo(p))),
+      ),
+    };
+  });
+  return { ...inv, branches };
+}
+
 function resolveBase(git: (...a: string[]) => { ok: boolean; out: string }, remotes: string[]) {
   const order = ["upstream", "origin"].filter((r) => remotes.includes(r));
   for (const r of [...order, ...remotes.filter((r) => !order.includes(r))]) {
@@ -383,9 +424,18 @@ if (import.meta.main) {
   };
   try {
     const repo = path.resolve(flag("--repo") ?? ".");
-    console.log(JSON.stringify(inventory(repo, { base: flag("--base") }), null, 2));
+    let inv = inventory(repo, { base: flag("--base") });
+    if (args.includes("--prs")) {
+      const run = commandRunner(repo);
+      const remotes = parseRemotes(run("git", ["remote", "-v"]).stdout);
+      const remote = remotes.find((r) => inv.base.ref.startsWith(`${r.name}/`));
+      if (!remote) throw new Error(`--prs needs a remote base, not ${inv.base.ref}`);
+      const target = resolveTarget(run, { remote: remote.name });
+      inv = attachPulls(inv, remotes, listPulls(run, target));
+    }
+    console.log(JSON.stringify(inv, null, 2));
   } catch (error) {
     console.error(`inventory: ${(error as Error).message}`);
-    process.exit(1);
+    process.exit(error instanceof ExitError ? error.code : 1);
   }
 }

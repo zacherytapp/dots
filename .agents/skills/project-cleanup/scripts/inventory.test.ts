@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { type Inventory, inventory } from "./inventory.ts";
+import { type Inventory, attachPulls, inventory } from "./inventory.ts";
 
 // Isolate git from the user's global config (signing, hooks, default branch).
 Object.assign(process.env, {
@@ -158,4 +158,40 @@ test("reports unpushed commits, worktrees, and leftovers", () => {
     inv.stashes.map((s) => s.branch),
     ["main"],
   );
+});
+
+test("attaches the merged PR at a branch tip and the open PR on a branch", () => {
+  const tip = (ref: string) => branch(ref).tip;
+  const remotes = [{ name: "origin", host: "forgejo.example.com", repo: "me/app" }];
+  const pr = (
+    number: number,
+    state: string,
+    headRef: string,
+    headSha: string,
+    headRepo = "me/app",
+  ) => ({
+    number,
+    url: `https://forgejo.example.com/me/app/pulls/${number}`,
+    state: state as "open" | "merged" | "closed",
+    headRef,
+    headSha,
+    headRepo,
+  });
+  const withPrs = attachPulls(inv, remotes, [
+    pr(1, "merged", "merged", "0000000"), // older push of the same branch: tip differs
+    pr(2, "merged", "merged", tip("refs/heads/merged")),
+    pr(3, "open", "feature/wip", tip("refs/remotes/origin/feature/wip")),
+    pr(4, "open", "feature/wip", "1111111", "bob/app"), // same branch name on a fork
+    pr(5, "closed", "squashed", tip("refs/heads/squashed")),
+  ]);
+  const of = (ref: string) => {
+    const b = withPrs.branches.find((x) => x.ref === ref);
+    return [b?.mergedPr?.number ?? null, b?.openPr?.number ?? null];
+  };
+  assert.deepEqual(of("refs/heads/merged"), [2, null]);
+  assert.deepEqual(of("refs/remotes/origin/merged"), [2, null]);
+  assert.deepEqual(of("refs/heads/feature/wip"), [null, 3]);
+  assert.deepEqual(of("refs/remotes/origin/feature/wip"), [null, 3]);
+  assert.deepEqual(of("refs/heads/squashed"), [null, null]);
+  assert.equal(inv.branches[0].mergedPr, undefined);
 });

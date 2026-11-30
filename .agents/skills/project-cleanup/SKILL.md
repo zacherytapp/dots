@@ -8,16 +8,22 @@ description: Inventories a repository's local and remote branches, worktrees, st
 Delete only what has **provably landed on the default branch and works there**. Anything uncertain is kept and reported. Print every deleted tip so it can be restored with `git branch <name> <sha>`.
 
 ```bash
-I=~/.agents/skills/project-cleanup/scripts/inventory.ts # node "$I" [--base <remote>/<branch>] [--repo <path>]
+I=~/.agents/skills/project-cleanup/scripts/inventory.ts # node "$I" [--base <remote>/<branch>] [--repo <path>] [--prs]
 ```
 
-The script prints JSON and changes nothing. Each branch gets a `status`:
+The script prints JSON and changes nothing. `--prs` also asks the host, through [pr-host](../pr-host/SKILL.md), for the PRs of the base remote's repository. The top-level keys:
+
+- `root`; `base`: `ref`, `sha`, and `local` (`name`, `ahead`, `behind` of the local base branch, or `null`).
+- `branches[]`: `ref`, `name`, `remote` (`null` for local), `tip`, `lastCommit`, `author`, `status`, `via`, `mergeBase`, `ahead`, `behind`, `upstream`, `upstreamGone`, `unpushed`, `worktree`, `current`, `protected`, and with `--prs`, `mergedPr` (the merged PR whose head was exactly this tip) and `openPr` (an open PR from this branch), each `{number, url}` or `null`.
+- `worktrees[]`: `path`, `branch`, `head`, `main`, `dirty` (changed-file count), `locked`, `prunable`, `inUse` (a live process has it open).
+- `stashes[]`: `ref`, `branch`, `message`.
+- `temp[]`: `path`, `kind` (`project-scratch` in `tmp/`, `.tmp/` or `scratch/`; `orphan-worktree` in `.worktrees/` or `.claude/worktrees/`; `machine-temp` named after the repo or a branch), `match`, `modified`, `sizeKB`, `tracked`, `inUse`.
+
+A branch `status` is:
 
 - `landed`, with `via`: `ancestor` (merge commit), `fast-forward` (local reflog shows its commits), `rebase` (every commit patch-equivalent), `merge-tree` (merging it into base changes nothing), or `squash` (its whole diff matches one base commit).
 - `pointer`: no commits of its own. It was fast-forwarded or freshly created for upcoming work.
 - `unlanded`: base lacks some of its changes.
-
-It also lists worktrees (dirty count, in use by a live process), stashes, project scratch (`tmp/`, `.tmp/`, `scratch/`), orphan dirs in `.worktrees/` or `.claude/worktrees/`, and machine temp entries named after the repo or a branch.
 
 ## Roles
 
@@ -30,7 +36,7 @@ Without subagents, do each role yourself in order.
 ## Workflow
 
 1. **Orient.** Read the project's agent instructions, CI, and setup and test docs. Resolve the base from the host (`gh repo view --json defaultBranchRef`) or `<remote>/HEAD`, preferring `upstream` over `origin` in a fork. Run `git fetch --all --prune`. Note `git status`; never touch the user's checkout or uncommitted work.
-2. **Inventory.** Run `node "$I" --base <remote>/<branch>` and save its output in the session scratch dir, not the project. Cross-check with the host: a merged PR whose head SHA equals a branch tip confirms the landing. A merged PR whose content git can't find in base (reverted or rewritten later) stays `unlanded`. A branch with an open PR is never deleted.
+2. **Inventory.** Run `node "$I" --base <remote>/<branch> --prs` and save its output in the session scratch dir, not the project. A `mergedPr` confirms a landing; a branch with one that is still `unlanded` had its content reverted or rewritten in base, and stays `unlanded`. A branch with an `openPr` is never deleted. When `--prs` fails with exit 4 (no CLI login for the host), drop it and check the branches against the host's MCP server instead.
 3. **Scout temp files** (subagent, in parallel with step 4). Give it the inventory's `worktrees`, `stashes`, and `temp` plus the branch statuses. It also finds per-branch or per-project leftovers the script can't see: anything the project's docs, scripts, compose files, or CI create, such as docker containers, volumes, and images, local databases, preview deploys, scratch orgs, or build sandboxes outside the repo. It returns `path or resource | owner branch | size | last modified | in use | verdict (remove, ask, keep) | reason` and deletes nothing. Machine-wide caches belong to `clean-disk`.
 4. **Test base.** Create a detached worktree at the base SHA in `.worktrees/cleanup-verify` (add `.worktrees/` to `.git/info/exclude` if it isn't ignored), install dependencies the documented way, and run the project's full check once. Record failures and whether they predate the landings (rerun on the base commit before the first landing when unclear).
 5. **Verify each landing.** Give each verifier its rows (name, remote, tip, `via`, `mergeBase`, PR link), the verification worktree path, and the base result. It:
