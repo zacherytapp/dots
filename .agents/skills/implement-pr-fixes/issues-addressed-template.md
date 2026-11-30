@@ -2,13 +2,13 @@
 
 ## Issues addressed
 
-Fixes for the review findings, at `<sha>`.
+Fixes for the review findings, at `<sha>`. A ref links the review comment or `review-code` finding.
 
-| ledger id | finding            | how it was addressed                  | commit  |
-| --------- | ------------------ | ------------------------------------- | ------- |
-| 1         | <one-line finding> | <what changed and why it resolves it> | `<sha>` |
-| 2         | <one-line finding> | <what changed and why it resolves it> | `<sha>` |
+| ref    | finding            | how it was addressed                  | commit  |
+| ------ | ------------------ | ------------------------------------- | ------- |
+| <link> | <one-line finding> | <what changed and why it resolves it> | `<sha>` |
+| <link> | <one-line finding> | <what changed and why it resolves it> | `<sha>` |
 
-**Deferred / not addressed:** <ledger ids + reason, or "none">
+**Deferred / not addressed:** <refs + reason, or "none">
 
 **Tests, platform validation & CI:** <passing / link; platform validation if applicable>. Ready for re-review.

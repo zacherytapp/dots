@@ -1,74 +1,43 @@
 ---
 name: review-code
-description: Audits a pull request strictly for maintainability, abstraction quality, and fidelity to its spec and tickets, keeping a findings ledger in the PR comments. Use when the user wants a deep code review of a PR rather than a quick scan.
+description: Runs Matt Pocock's two-axis code-review with a stricter design bar, then posts the findings as a PR review or, without a PR, writes them to a Markdown file in the repo. Use when the user wants a branch, PR, or work in progress reviewed with the findings recorded.
 disable-model-invocation: true
 ---
 
 # review-code
 
-An unusually strict review of maintainability, abstraction quality, and codebase health. Workflow: `implement` → `file-pr` → **`review-code`** (usually run by `babysit-pr`) → `implement-pr-fixes`.
+Read `~/.agents/skills/code-review/SKILL.md` by path (in Claude Code the bare name `code-review` can resolve to the built-in review) and follow it, with two additions: the design bar below, then recording the report.
 
-Above all, be **ambitious** about structure. Don't stop at local cleanups: hunt for code-judo moves that make whole branches, helpers, modes, or layers disappear. Apply the reusable [requirements and design standards](../review-issue/design-standards.md) to the PR's design claims.
+## 1. Add the design bar
 
-## Mechanics for Review
+Paste the design bar into the Standards sub-agent prompt beside the smell baseline, point it at `~/.agents/skills/codebase-design/SKILL.md` for the deep-module vocabulary and deletion test, and raise its word cap to 600.
 
-### Pin the review point
+### Design bar
 
-Before anything else, check the PR comments for a ledger left by a previous `review-code` run (the `<!-- review-code:ledger -->` marker). Its presence decides the fixed point:
+Judge the design, not just whether the code works, and be ambitious about structural simplification. Flag:
 
-- **No prior ledger — first review.** Resolve the PR's actual base repository, branch, and merge base from provider metadata or explicit user context. Diff `HEAD` against that fetched base. This is the full-branch pass.
-- **Prior ledger exists — pick up from it.** It records the last reviewed SHA. Review only `git diff <last-reviewed-SHA>...HEAD` and apply its prior findings per [Findings ledger](#findings-ledger).
+- **File growth**: a PR that takes a file from under 1,000 lines to over 1,000 is a blocker unless it states a strong reason; any touched file over 500 lines is a smell. Compare `git show <fixed-point>:<path> | wc -l` with the working copy.
+- **Spaghetti growth**: flags, branches and special cases bolted onto existing code instead of fitting its design.
+- **Duplication beyond the diff**: for every new function, type or helper, search the whole repo for an existing implementation. A near-duplicate is a blocker; also flag existing code, in or out of the diff, that should be refactored onto a shared implementation.
+- **Loose types and boundaries**: `any`, unchecked casts, magic strings and numbers, and untyped data crossing a module boundary.
+- **Shallow modules**: layers that fail the deletion test.
 
-### Findings ledger
+Pair each finding with the boldest remedy that fits:
 
-Memory across successive `review-code` runs, so no run re-litigates the whole diff or re-raises findings already `fixed` or `waived`. It is one canonical PR comment, updated in place each run, following [ledger-template.md](ledger-template.md).
+- Delete a whole layer of indirection rather than polishing it.
+- Split a large file into smaller focused modules.
+- Move feature-specific logic behind a dedicated abstraction.
+- Replace condition chains with a typed model or explicit dispatcher.
+- Separate orchestration from business logic.
+- Reuse the existing canonical helper instead of a near-duplicate.
+- Make type boundaries explicit so the control flow gets simpler.
+- Parallelize independent work when that also simplifies the orchestration.
 
-Carry status forward: don't re-raise anything `fixed` or `waived`, add only genuinely new findings, and record `Reviewed up to <sha>`. Nits stay in the ledger (or become filed issues) but aren't blockers.
+## 2. Record the findings
 
-**Reconcile before posting.** Walk every carried-over `open` finding and check whether the current code resolves it. Flip resolved ones to `fixed` and drop their call-outs from the review comment, then recompute **Open blockers**. Never leave a resolved finding `open`. Fixed and waived rows stay as history.
+1. **Write the body** to `.tmp/`: a `<!-- review-code:review -->` marker, a `## Code review: <branch>` heading, a `Reviewed <fixed-point>...<head-sha>` line, then the report as produced. Tag each finding **blocker** (a documented-standard violation, a spec failure, or a design-bar blocker) or **nit** (any other smell or judgement call), without merging or reranking the axes.
+2. **Find the PR** with the CLI for the branch's remote, not whichever is installed: `gh` for GitHub, `gt` (the Gitea CLI, formerly `tea`) for Forgejo and Gitea. `<cli> pr view --json number,url,author` selects the current branch's PR.
+3. **With a PR**, run `<cli> pr review "$PR" --request-changes --body-file "$BODY"` when any finding is a blocker, else `--comment`. Hosts refuse change requests on your own PR, so comment when you are the author.
+4. **Without a PR**, or when the CLI has no login for the remote's host, save the body to `docs/reviews/<date>-<branch-slug>.md`, leave it uncommitted, and give the user its path.
 
-### Two axes
-
-Review the [pinned diff](#pin-the-review-point) along two independent axes. With parallel agents, give each exactly the pinned diff; neither may widen to the full branch. Otherwise review them sequentially with the same fixed point and evidence bar. Then aggregate.
-
-- **Standards axis** — does the code meet the [Standards](#standards)?
-- **Spec axis** — does the diff faithfully implement its spec and tickets (tracker issues or `docs/specs/<feature-slug>/`)? Flag acceptance criteria missing or partial, behavior not asked for (scope creep), and requirements implemented wrongly. Quote the spec or ticket line for each.
-
-### Orchestration
-
-Assign roles by capability, not product or model name. The coordinating role pins the review point, keeps both axes scoped to it, aggregates findings, and updates the canonical comments. Reviewers inspect the concrete code and project sources each finding depends on. Without subagent controls, the current agent performs every role sequentially.
-
-## Standards
-
-Flag aggressively every violation of the project's documented standards (`AGENTS.md`, `CONTRIBUTING.md`, `CONVENTIONS.md`, or equivalent) and of the shared [code conventions](../implement/code-conventions.md#standards): ambition, spaghetti growth, file size, hacky code, types and boundaries, canonical layer, concurrency and state, comments, tests, and scope. Project standards win where they conflict.
-
-## Preferred Remedies
-
-Prefer structural fixes over cosmetic ones:
-
-- Delete indirection and pass-through wrappers instead of polishing them; reuse the canonical helper over a near-duplicate.
-- Reframe the state model, with a typed model or explicit dispatcher, so conditionals and special cases vanish instead of being centralized.
-- Extract pure helpers, split large files into focused modules, and separate orchestration from business logic.
-- Make type boundaries explicit so control flow simplifies.
-- Cut tests that duplicate coverage or pin implementation details; add the one behavior test a criterion lacks.
-
-Don't settle for "maybe rename this" when the issue is structural, or for a cleaner version of the same messy idea when a much simpler idea is plausible.
-
-## Output
-
-Prioritize: structural regressions → missed code-judo simplifications → spaghetti growth → boundary, abstraction, and type problems → spec gaps and scope creep → file size and decomposition → test bloat → legibility. Prefer a few high-conviction comments over a long list of nits.
-
-## Approval Bar
-
-Don't approve just because behavior seems correct. Treat any unjustified violation of the [Standards](#standards) as a presumptive blocker, above all a code-judo move that would delete complexity the PR preserves, or a file crossing 1000 lines. Otherwise leave explicit, actionable feedback pushing for a cleaner decomposition.
-
-## Posting the Review
-
-Post two canonical (non-threaded) comments on the PR and update those same two in place on each run. The agent that aggregated the axes locates them by their `<!-- review-code:ledger -->` and `<!-- review-code:review -->` markers and edits them directly. Never post a duplicate, and never leave the ledger update to a later run:
-
-- The **review**, following [review-comment-template.md](review-comment-template.md): the full review, remediation steps, and verdict.
-- The **ledger**, following [ledger-template.md](ledger-template.md), already [reconciled](#findings-ledger) so the PR always shows current status.
-
-File issues for non-blocking recommendations and link them from the review. Include the context a future agent needs to implement them; err toward more detail, not less.
-
-When authorized, submit the provider's review state: request changes for open blockers, approve when none remain. Review states are not repository labels; change workflow labels only when the repository defines them and its documented process calls for the transition.
+Done when the findings are on the PR as a review or in the repo file, and the user has its link or path.

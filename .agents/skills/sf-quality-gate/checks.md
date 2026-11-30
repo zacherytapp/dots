@@ -133,7 +133,7 @@ Count triggers per object by reading each trigger's `on <Object>` clause. File n
 
 ## Phase 5: Tests and Coverage
 
-Tests must prove the acceptance criteria and the risks the change introduces, with the fewest tests that do so (see `implement`'s minimal-test rules). Flag gaps and bloat alike.
+Tests must prove the acceptance criteria and the risks the change introduces, with the fewest tests that do so. Flag gaps and bloat alike.
 
 ### 5a: Acceptance and risk coverage
 

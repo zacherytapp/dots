@@ -6,7 +6,7 @@ Discover and follow the target repository's `AGENTS.md`, contribution guide, ADR
 
 ## Shared standards
 
-Apply the shared [code conventions](../implement/code-conventions.md). In Apex, that means avoiding untyped `Object` and `Map<String, Object>` boundaries when a DTO or platform type fits, and reusing platform capabilities before writing infrastructure.
+In Apex, avoid untyped `Object` and `Map<String, Object>` boundaries when a DTO or platform type fits, and reusing platform capabilities before writing infrastructure.
 
 ## Comments and documentation
 
@@ -32,4 +32,4 @@ Follow configured ESLint, Prettier, JSDoc, component, accessibility, and testing
 
 ## Branch naming
 
-Use the repository's branch convention, otherwise the shared [branch naming](../implement/code-conventions.md#branch-naming).
+Use the repository's branch convention. Otherwise use short kebab-case names that state the outcome and include the ticket ID, prefixed by intent (`feature/`, `fix/`, `refactor/`, `test/`, `docs/`, `chore/`), for example `fix/1234-handle-expired-token`.

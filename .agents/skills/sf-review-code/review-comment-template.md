@@ -31,4 +31,4 @@ Reviewed up to `<sha>` | diff since `<fixed-point>`
 
 ---
 
-**Verdict:** `request-changes` | `approved` - live status in the ledger comment.
+**Verdict:** `request-changes` | `approved`

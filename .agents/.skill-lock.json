@@ -11,15 +11,6 @@
       "installedAt": "2026-05-09T18:48:12.236Z",
       "updatedAt": "2026-05-09T18:48:12.236Z"
     },
-    "resolving-merge-conflicts": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/mattpocock/skills.git",
-      "skillPath": "skills/engineering/resolving-merge-conflicts/SKILL.md",
-      "skillFolderHash": "b601c90446f887a94ec68e5c2301a8919f949a2c",
-      "installedAt": "2026-07-11T12:35:15.750Z",
-      "updatedAt": "2026-07-11T12:35:15.750Z"
-    },
     "find-skills": {
       "source": "vercel-labs/skills",
       "sourceType": "github",

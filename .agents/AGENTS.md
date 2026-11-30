@@ -28,16 +28,15 @@ From the dots repo root: `pnpm check:skills`, `pnpm test` (includes the hook beh
 
 This exhaustive list is checked against skill directories not recorded in `.skill-lock.json`:
 
-- `babysit-pr` — keep GitHub and Forgejo pull requests merge-ready
+- `babysit-pr` — keep GitHub, Forgejo and Gitea pull requests merge-ready
 - `deslop` — remove AI-generated slop from diffs
 - `file-pr` — create clear pull requests with the correct host CLI
-- `implement` — build a spec's tickets in `.worktrees/` with minimal tests
 - `implement-pr-fixes` — apply PR review feedback
 - `merge-pr-into-main` — merge a PR and clean up
 - `project-cleanup` — test what landed on main, then delete landed branches, worktrees, and temp files
 - `review-and-commit` — review changes and create scoped commits
-- `review-code` — deep maintainability audit
-- `review-issue` — review issues/specs for readiness
+- `review-code` — run Matt Pocock's code-review with a stricter design bar and record the findings on the PR or in `docs/reviews/`
+- `review-issue` — review issues/specs for readiness against Matt Pocock's templates
 - `sf-docs` — retrieve official Salesforce documentation
 - `sf-implement` — implement Salesforce work
 - `sf-logs-debug` — diagnose Salesforce debug logs
@@ -47,6 +46,4 @@ This exhaustive list is checked against skill directories not recorded in `.skil
 - `sf-review-issue` — review Salesforce issues/specs
 - `sf-scratch-org-cleanup` — prune scratch orgs
 - `test-prune` — prune, consolidate, and speed up test suites with scout and refactorer subagents
-- `to-spec` — synthesize a large spec from the spec template
-- `to-tickets` — split a spec into few, large, blocking-aware tickets
 - `triage-decisions` — triage open issues, settle their decisions with the user, and consolidate them into agent-ready briefs

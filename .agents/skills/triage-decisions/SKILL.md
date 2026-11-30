@@ -58,7 +58,7 @@ Present one table, oldest first: issue, one-line summary, category, recommended 
 
 - **Duplicates:** keep the clearest or oldest issue as canonical, fold in any unique details, and close the rest pointing to it.
 - **Related work:** merge issues one agent could build in a single session (same area, shared decisions, too small alone) into one canonical issue.
-- **Oversized:** split an issue beyond one agent session along [to-tickets](../to-tickets/SKILL.md) sizing rules, with explicit blocking edges.
+- **Oversized:** split an issue beyond one agent session into vertical slices that each fit one fresh context window, with explicit blocking edges.
 
 Let the user correct the table and the consolidation before questioning. From here on, track open loops against the canonical issues, so a question settles every issue it touches once.
 

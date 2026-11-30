@@ -34,7 +34,7 @@ gt pr checks "$PR" --repo "$BASE_REPO"
 
 Require an open, non-draft PR into the repository's actual default branch, with a non-default head, expected pushed head SHA, satisfied review requirements, no unresolved blocking feedback, passing required checks, and no conflicts.
 
-Use `babysit-pr` for pending or failed checks, feedback, or conflicts; follow `resolving-merge-conflicts` while resolving. After every push, inspect the diff, run relevant local checks, and repeat the full PR validation. Merge only the final reviewed SHA.
+Use `babysit-pr` for pending or failed checks, feedback, or conflicts. After every push, inspect the diff, run relevant local checks, and repeat the full PR validation. Merge only the final reviewed SHA.
 
 Choose the merge method from project docs, then PR history, then the host default. Do not ask about method. For GitHub, guard against a head change:
 

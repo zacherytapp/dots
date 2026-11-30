@@ -81,7 +81,7 @@ used wherever a harness has one: `mattpocock-skills` and `plannotator` in Claude
 `.claude/settings.json`), `mattpocock-skills` in Codex, `@plannotator/opencode` in OpenCode
 (`opencode.jsonc`) and `@plannotator/pi-extension` in pi. Every other combination gets the skills
 through `npx skills add -g` into `~/.agents/skills`. That install skips any name already there, so
-it never overwrites a local skill such as `to-spec`. Update the npx skills with `npx skills update -g`.
+it never overwrites a local skill such as `babysit-pr`. Update the npx skills with `npx skills update -g`.
 
 Some things are untracked on purpose: credentials, history, sessions, caches, project memory,
 `~/.claude/plugins`, and files that herdr, Plannotator and pi generate.

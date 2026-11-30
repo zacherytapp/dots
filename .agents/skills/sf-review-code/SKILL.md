@@ -1,23 +1,19 @@
 ---
 name: sf-review-code
-description: Extends strict code review with governor limits, bulk safety, security, tests, and platform-capability checks. Use when reviewing Salesforce PRs, Apex, triggers, LWC, Flow, metadata, integrations, or architecture changes.
+description: Extends review-code with governor limits, bulk safety, security, tests, and platform-capability checks. Use when reviewing Salesforce PRs, Apex, triggers, LWC, Flow, metadata, integrations, or architecture changes.
 ---
 
 # Salesforce Code Review
 
-Extend [review-code](../review-code/SKILL.md); do not weaken or replace any of its standards, mechanics, ledger reconciliation, capability-based orchestration, or approval bar. Read that skill first, then apply this skill.
+Extend [review-code](../review-code/SKILL.md): read it first and keep its `code-review` basis (fixed point, evidence bar, Standards and Spec axes) and its recording step, then add the Salesforce axis below. Record with [review-comment-template.md](review-comment-template.md) as the body.
 
 ## Scope
 
 Review is read-only. Never deploy, retrieve into the PR branch, or change org data. Confirm an org's alias and type before running tests against it, and keep any production access read-only.
 
-Pin the diff exactly as `review-code` requires. Review only that diff, but inspect callers, automation, metadata, and existing utilities needed to establish transaction-wide behavior. Treat Apex, Flow, triggers, invocable actions, and downstream automation as one governor-limit and order-of-execution surface.
+Review only the diff since `code-review`'s fixed point, but inspect callers, automation, metadata, and existing utilities needed to establish transaction-wide behavior. Treat Apex, Flow, triggers, invocable actions, and downstream automation as one governor-limit and order-of-execution surface.
 
-Run three independent axes, in parallel when the harness supports it and otherwise sequentially:
-
-1. **Standards axis** from `review-code`.
-2. **Spec axis** from `review-code`.
-3. **Salesforce axis** using [checklist.md](checklist.md). Organize reasoning around Well-Architected: Trusted, Easy, Adaptable.
+Run the **Salesforce axis** as a third independent axis beside the Standards and Spec axes, in a parallel subagent when the harness supports one. It applies [checklist.md](checklist.md), organized around Well-Architected: Trusted, Easy, Adaptable.
 
 Every finding must cite concrete code and explain the failing cardinality, limit, permission boundary, transaction behavior, or platform capability. Do not flag a keyword from grep without tracing its execution context.
 
@@ -45,4 +41,4 @@ Presumptive blockers include SOQL/SOSL/DML or another limit-consuming operation 
 
 Waive only with code-proven bounded cardinality or a documented platform constraint, not “this normally handles one record.” Avoid demanding needless frameworks, selector layers, recursion flags, or abstractions.
 
-Use [review-comment-template.md](review-comment-template.md) and [ledger-template.md](ledger-template.md). Ground disputed Salesforce guidance in [sources.md](sources.md).
+Ground disputed Salesforce guidance in [sources.md](sources.md).

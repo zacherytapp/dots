@@ -19,7 +19,7 @@ This skill only _reads_ the org. Deploying, running tests, assigning permissions
 
 References:
 
-- [ticket-body.md](ticket-body.md): how Salesforce detail fits the shared spec and ticket templates, and how to update the source.
+- [ticket-body.md](ticket-body.md): how Salesforce detail fits Matt Pocock's spec and ticket templates, and how to update the source.
 - [inventory.md](inventory.md): the exact classes, triggers, LWC, objects, fields, permission sets, and tests, with paths.
 - [org-setup.md](org-setup.md): scratch-org and setup conventions, scripts, permissions, seed data, and validation.
 - [gotchas.md](gotchas.md): the platform constraints to interrogate the change against.
@@ -45,7 +45,7 @@ Apply the generic design bar plus these Salesforce checks:
 ## Stop and ask
 
 - Metadata is absent from both org and source, or they disagree beyond clean reconciliation.
-- A design ambiguity would misdirect the implementer; grill the user by following the `grill-with-docs` skill.
+- A design ambiguity would misdirect the implementer; call the Skill tool with `grilling`.
 - The org convention is unclear (no definition file, scripts, or Dev Hub) and the repo doesn't reveal it.
 - The work needs production deployment, packaging, or Dev Hub changes.
 - The behavior may already exist or conflicts with in-flight work.

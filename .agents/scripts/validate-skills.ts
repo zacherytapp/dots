@@ -24,7 +24,20 @@ const skillNames = fs
   .sort();
 // Skills the machine installer adds from upstream (plugins or `npx skills`, see
 // installAgentSkills in .local/bin/config/src/steps/agents.ts) that local skills may name
-const upstream = ["grill-with-docs", "grilling", "domain-modeling", "research", "claude-handoff"];
+const upstream = [
+  "code-review",
+  "implement-spec",
+  "codebase-design",
+  "tdd",
+  "to-tickets",
+  "to-spec",
+  "implement",
+  "grill-with-docs",
+  "grilling",
+  "domain-modeling",
+  "research",
+  "claude-handoff",
+];
 const installed = new Set([...skillNames, ...upstream]);
 // Skills only the user can start (Claude Code hides them from the model's Skill tool)
 const manualOnly = new Set<string>();
@@ -198,14 +211,6 @@ for (const file of markdown) {
     if (pattern.test(rawContent)) {
       fail(`${relativeFile}: hard-codes a reusable default branch; resolve the actual base`);
       break;
-    }
-  }
-
-  for (const marker of content.matchAll(/<!--\s*([a-z][a-z0-9-]+):(ledger|review)\b/g)) {
-    if (marker[1] !== "review-code") {
-      fail(
-        `${relativeFile}: incompatible review marker ${marker[1]}:${marker[2]}; use review-code markers`,
-      );
     }
   }
 }
