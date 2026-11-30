@@ -44,3 +44,6 @@ fi
 
 # Untracked machine-specific settings (e.g. PATH entries installers append).
 if [ -f "$HOME/.config/shell/local.sh" ]; then . "$HOME/.config/shell/local.sh"; fi
+
+# opencode
+export PATH=/home/zakk/.opencode/bin:$PATH

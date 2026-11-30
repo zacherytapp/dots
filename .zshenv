@@ -5,6 +5,9 @@ export VISUAL=nvim
 export SUDO_EDITOR=nvim
 export MANPAGER='nvim +Man!'
 
+# Tailscale SSH skips pam_systemd, so remote commands (e.g. waypipe server) lack the runtime dir.
+[[ -z $XDG_RUNTIME_DIR && -d /run/user/$UID ]] && export XDG_RUNTIME_DIR=/run/user/$UID
+
 # Unmatched globs stay literal (grep --include=*.go) instead of failing with "no matches found".
 setopt no_nomatch
 
