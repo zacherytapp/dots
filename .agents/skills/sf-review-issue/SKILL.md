@@ -12,7 +12,7 @@ Extend [review-issue](../review-issue/SKILL.md); don't replace its readiness wor
 
 This skill only _reads_ the org. Deploying, running tests, assigning permissions, and loading data belong to `sf-implement`.
 
-- Confirm the org's alias, username, and type before the first query. Production is read-only; keep queries scoped and small.
+- Confirm the org as in [sf-rules.md](../sf-implement/sf-rules.md#org-confirmation) before the first query. On production or the Dev Hub, keep queries read-only, scoped and small.
 - Discover with `sf ... --json`, `sf sobject describe`, Tooling API SOQL, and Read/Grep. Never write throwaway Python/Node or `find`/`locate` to hunt metadata.
 - Pass `--target-org <alias>` on every org command and read fields from `--json`.
 - Confirm unfamiliar Apex, LWC, or metadata behavior by following [sf-docs](../sf-docs/SKILL.md) before writing it in. Never rely on memory.

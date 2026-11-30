@@ -26,24 +26,11 @@ sf apex run test --test-level RunLocalTests --code-coverage --output-dir ./test-
 - Org-wide percentage is in the JSON at `result.summary.orgWideCoverage` (a `"NN%"` string). Per-class detail is `result.coverage.coverage[]` (`numLinesCovered`, `numLinesUncovered`, `uncoveredLines`). `--detailed-coverage` adds per-line data.
 - `--output-dir` writes the results JSON plus a `*-codecoverage.json`. Read the field from `--json`; don't hand-parse the file.
 - Note: `sf apex` has **no** `--coverage-formatters`/`--results-dir` and no `total.lines.pct` — that's the Jest/nyc shape, not Apex.
-- Production release requires **≥75%**; follow the repo's documented threshold when it's higher.
+- The coverage bar is in [sf-rules.md](sf-rules.md#tests).
 
 ## Assertions
 
-Use the modern **`System.Assert`** class (API 55.0+) for every new or edited assertion; `sf-review-code` blocks added or changed legacy `System.assert*` calls. Both use expected-first ordering. Always pass a message so a failure explains itself.
-
-| Legacy                                            | Modern (`System.Assert`)                                                            |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `System.assert(cond, msg)`                        | `Assert.isTrue(cond, msg)` / `Assert.isFalse(cond, msg)`                            |
-| `System.assertEquals(expected, actual, msg)`      | `Assert.areEqual(expected, actual, msg)`                                            |
-| `System.assertNotEquals(unexpected, actual, msg)` | `Assert.areNotEqual(unexpected, actual, msg)`                                       |
-| null checks via `assertEquals(null, x)`           | `Assert.isNull(x, msg)` / `Assert.isNotNull(x, msg)`                                |
-| type checks (none)                                | `Assert.isInstanceOfType(obj, Type.class, msg)` / `Assert.isNotInstanceOfType(...)` |
-| force a failure                                   | `Assert.fail(msg)`                                                                  |
-
-- Argument order is **expected first, then actual**, matching legacy `System.assertEquals` and `System.assertNotEquals`.
-- Failures still surface as `System.AssertException`, so the fix-loop table below is unchanged.
-- Don't migrate assertions in tests the change doesn't touch.
+New and changed assertions use the `Assert` class; the legacy-to-`Assert` mapping is in [sf-rules.md](sf-rules.md#tests). Failures still surface as `System.AssertException`.
 
 ## The fix loop (max 3 attempts)
 

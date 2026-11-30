@@ -6,42 +6,11 @@ Request JSON when a command supports it and structured output is useful.
 
 ## Confirm the target
 
-```bash
-sf config get target-org --json
-sf config get target-dev-hub --json
-sf org list --json
-sf org display --target-org <alias> --json
-```
+Confirm the org as in [sf-rules.md](sf-rules.md#org-confirmation). `SF_TARGET_ORG` can override project configuration.
 
-State alias, username, and type before acting. Production and Dev Hub targets are stop conditions. `SF_TARGET_ORG` can override project configuration.
+## Create or open an org
 
-## Create a scratch org
-
-Follow [sf-org-manage](../sf-org-manage/SKILL.md) after confirming the Dev Hub. Creation sources are mutually exclusive:
-
-| Source          | Flag                              |
-| --------------- | --------------------------------- |
-| Definition file | `--definition-file <path>`        |
-| Snapshot        | `--snapshot <name>`               |
-| Org shape       | `--source-org <15-char-shape-id>` |
-| Simple default  | `--edition developer`             |
-
-```bash
-sf org create scratch --definition-file config/project-scratch-def.json \
-  --target-dev-hub <hub> --alias <name> --duration-days <n> --json
-```
-
-The command waits by default. On an async request or timeout, resume with the returned job ID. Assign only required permission sets.
-
-## Open supported metadata
-
-```bash
-sf org open --target-org <alias> --json
-sf org open --path '/lightning/setup/ObjectManager/home' --target-org <alias> --json
-sf org open --source-file <path> --target-org <alias> --json
-```
-
-`--source-file` supports ApexPage, FlexiPage, Flow, and Agent metadata in the installed CLI. Use `--path` for other setup pages.
+Creating scratch orgs and snapshots, and opening orgs or metadata in the browser, follow [sf-org-manage](../sf-org-manage/SKILL.md). Assign only required permission sets.
 
 ## Reconcile inside the feature worktree
 
@@ -70,4 +39,4 @@ sf project deploy start --source-dir force-app --target-org <alias> --json
 
 Do not use `sf project deploy validate`; that command creates a production quick-deploy job and is not the sandbox validation workflow. Never proceed past failing tests or unresolved retrieve conflicts.
 
-Deploy dependencies in order: objects/fields → permission sets → Apex → draft Flows → activation. Scope non-source-tracked targets with `--source-dir`, `--metadata`, or `--manifest`.
+Deploy dependencies in the [deploy order](sf-rules.md#deploy-order). Scope non-source-tracked targets with `--source-dir`, `--metadata`, or `--manifest`.

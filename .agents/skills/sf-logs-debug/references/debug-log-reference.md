@@ -33,12 +33,7 @@ Apex logs do **not** emit `LOOP_BEGIN`, `LOOP_END`, `ITERATION_BEGIN`, or `ITERA
 
 ## Limits relevant to common Apex transactions
 
-| Limit     | Synchronous | Asynchronous |
-| --------- | ----------- | ------------ |
-| CPU time  | 10,000 ms   | 60,000 ms    |
-| Heap size | 6 MB        | 12 MB        |
-
-Other limits depend on transaction type and namespace. Read the values emitted in the log and confirm edge cases against current official governor-limit documentation. Only heap doubles between the values above; asynchronous CPU is six times the synchronous value.
+The common values are in [sf-rules.md](../../sf-implement/sf-rules.md#governor-limits). Limits also depend on namespace; read the values the log emits and confirm edge cases against current official governor-limit documentation.
 
 ## Truncation and retention
 

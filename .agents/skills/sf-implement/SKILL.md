@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Implement Salesforce Work
 
-Extend Matt Pocock's `implement-spec`: read `~/.agents/skills/implement-spec/SKILL.md` first and keep its integration branch, ticket graph, implementer subagents and finish, then apply this skill. For a single ticket, read `~/.agents/skills/implement/SKILL.md` instead. Read [boundaries.md](boundaries.md) before acting. Command detail lives in:
+Extend Matt Pocock's `implement-spec`: read `~/.agents/skills/implement-spec/SKILL.md` first and keep its integration branch, ticket graph, implementer subagents and finish, then apply this skill. For a single ticket, read `~/.agents/skills/implement/SKILL.md` instead. Read [boundaries.md](boundaries.md) before acting. The platform rules every ticket follows are in [sf-rules.md](sf-rules.md); command detail lives in:
 
 - [orgs-and-deploy.md](orgs-and-deploy.md)
 - [testing.md](testing.md)
@@ -17,7 +17,7 @@ Use the `sf` CLI, pass `--target-org <alias>` on every org command, and request 
 
 ## 1. Confirm the org
 
-Before the first ticket, confirm the target with `sf config get target-org --json`, `sf org list --json`, and `sf org display --target-org <alias> --json`. State its alias, username, and type. Develop and deploy only in a confirmed scratch org or sandbox; production and the Dev Hub are stop conditions. If no allowed org exists, follow [sf-org-manage](../sf-org-manage/SKILL.md) after confirming the Dev Hub. Assign only required permission sets.
+Before the first ticket, confirm the target as in [sf-rules.md](sf-rules.md#org-confirmation) and state its alias, username, and type. Develop and deploy only in a confirmed scratch org or sandbox; `org-context.ts` exit 3 (production or the Dev Hub) is a stop. If no allowed org exists, follow [sf-org-manage](../sf-org-manage/SKILL.md) after confirming the Dev Hub. Assign only required permission sets.
 
 ## 2. Reconcile inside the worktree
 
@@ -34,21 +34,13 @@ An org is shared state: two agents must never deploy to or run tests in the same
 
 ## 4. Implement each ticket
 
-Follow project conventions, ADRs, Code Analyzer configuration, [code-conventions.md](code-conventions.md), and the glossary. Design deep modules (call the Skill tool with `codebase-design`) with [testable interfaces](interface-design.md). Deploy dependencies in order: objects and fields → permission sets → Apex → draft Flows → activation.
+Follow project conventions, ADRs, Code Analyzer configuration, [code-conventions.md](code-conventions.md), and the glossary. Design deep modules (call the Skill tool with `codebase-design`) with [testable interfaces](interface-design.md). Deploy dependencies in the [deploy order](sf-rules.md#deploy-order).
 
 Iterate with focused Apex tests, Jest, lint, and Code Analyzer ([testing.md](testing.md)). Never run `RunLocalTests` per ticket.
 
 ## 5. Tests
 
-Build each ticket test-first with the `tdd` skill, as `implement-spec` requires, adding these Salesforce requirements, each only when the change introduces the risk:
-
-- A bulk test at the cardinality that crosses the limit at risk when a per-record path changes.
-- A `System.runAs` test when sharing, CRUD, or FLS behavior changes.
-- `Test.setMock` for every callout path; no `SeeAllData=true`.
-- The `Assert` class for new or changed assertions, expected value first, with a message.
-- Changed classes meet the repository's coverage bar (75% minimum) through behavior tests, never filler.
-
-Delete seeded data when done.
+Build each ticket test-first with the `tdd` skill, as `implement-spec` requires, meeting the [Tests rules](sf-rules.md#tests): `Assert` class, isolated data and mocked callouts, risk-driven bulk, permission and negative cases, and the coverage bar through behavior tests. Delete seeded data when done.
 
 ## 6. Final gate and deploy
 

@@ -26,11 +26,11 @@ Never deploy to production, package metadata, edit package configuration, promot
 - Two agents deploying to or testing in the same org at once, or changing the default `target-org` while others work.
 - Working in the primary checkout, on the resolved base branch, or detached; committing the worktree directory.
 - Ignoring source conflicts or assuming local source matches the org.
-- Skipping the tests a ticket lists, final regression validation, or the `Assert` class for new assertions.
+- Skipping the tests a ticket lists or final regression validation, or breaking a rule in [sf-rules.md](sf-rules.md).
 - Writing tests beyond what the acceptance criteria, introduced risks, and coverage bar need.
 - Running `RunLocalTests` per ticket, separate coverage-only runs, or unchanged green tests again.
 - Skipping cheap checks such as queries, Jest, linting, Code Analyzer, and browser inspection.
 - Creating throwaway scripts when the `sf` CLI or repository tools suffice.
-- Leaving seeded data, accepting coverage below 75%, or deploying past failures.
+- Leaving seeded data or deploying past failures.
 - Running `sf package`, `sf project deploy validate`, or `quick`, or editing package settings.
 - Mixing unrelated changes or continuing with unresolved blockers.

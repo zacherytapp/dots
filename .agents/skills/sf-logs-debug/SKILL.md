@@ -14,7 +14,7 @@ This is an evidence-only diagnostic workflow. Explain remediation direction, but
 
 ## Gather
 
-Identify the target org, failing transaction or user flow, time window, relevant user/record/request ID, and whether the supplied log is complete. Never change trace flags or delete logs without explicit authorization.
+Confirm the target org as in [sf-rules.md](../sf-implement/sf-rules.md#org-confirmation); on production or a Dev Hub, only read. Identify the failing transaction or user flow, time window, relevant user/record/request ID, and whether the supplied log is complete. Never change trace flags or delete logs without explicit authorization.
 
 ## Workflow
 
@@ -32,7 +32,7 @@ Identify the target org, failing transaction or user flow, time window, relevant
 - Repeated SOQL or DML events alone do not prove a loop. Establish the repeated execution path and source location.
 - Apex logs do not emit `LOOP_BEGIN`, `LOOP_END`, `ITERATION_BEGIN`, or `ITERATION_END` events.
 - Apex debug logs can be up to 20 MB. If a log is truncated, lower noisy categories and recapture the smallest useful transaction.
-- Synchronous Apex CPU is 10,000 ms and heap is 6 MB. Asynchronous Apex CPU is 60,000 ms and heap is 12 MB; only heap doubles.
+- Read limits against the sync or async column of the [governor limits](../sf-implement/sf-rules.md#governor-limits) that match the transaction type.
 - A zero-row single-record SOQL assignment throws `QueryException`; it is not a null pointer, and safe navigation does not prevent the query exception.
 - Confirm version-sensitive limits, event semantics, and retention against current official Salesforce documentation rather than memory.
 

@@ -34,15 +34,15 @@ Reviewed `<sha>` against `<base>` | org: `<alias>` or `none`
 
 ### Execution order
 
-<Phase 4a inventory per object with changed automation. Omit this section if no automation changed.>
+<Phase 4 inventory per object with changed automation. Omit this section if no automation changed.>
 
 ### Deployment order
 
-<Corrected sequence if Phase 6a found errors. Otherwise, "Resolves all dependencies.">
+<Corrected sequence if Phase 6 found order errors. Otherwise, "Resolves all dependencies.">
 
 ### Pre-deployment checklist
 
-<Phase 6b checklist, filled in.>
+<Phase 6 checklist, filled in.>
 
 ### Not verified
 

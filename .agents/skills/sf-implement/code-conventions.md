@@ -24,7 +24,7 @@ Infer conventions from configured rules and representative neighboring files bef
 - Follow the project's sharing, CRUD/FLS, error, trigger-framework, assertion, and test-data conventions.
 - Design bulk behavior from the real entry point and transaction, not from a blanket pattern.
 - Add dependency injection, wrappers, recursion tracking, or asynchronous work only when the concrete boundary requires it.
-- Prefer idempotent transitions or keyed recursion tracking over a transaction-wide static Boolean.
+- Guard recursion as [sf-rules.md](sf-rules.md#recursion) describes.
 
 ## LWC and JavaScript
 

@@ -13,7 +13,7 @@ A Salesforce ticket follows the ticket template: its **What to build**, **Accept
 ```md
 ## Implementation
 
-<The approach, plus the deploy order for the phases in play: objects and fields → permission sets → Apex → draft Flows → activation>
+<The approach, plus the deploy order (sf-implement/sf-rules.md) for the phases in play>
 
 ## Project references
 
