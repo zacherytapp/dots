@@ -13,14 +13,11 @@ This project does not support dark mode or user-facing theming.
 
 ## Why this is out of scope
 
-The renderer resolves a single `ThemeConfig` palette at build time. Runtime
-themes would need a theme provider, theme-aware styles, and persisted
-preferences, which doesn't fit the project's focus on content authoring.
+<the durable reason>
 
 ## Prior requests
 
 - #42: "Add dark mode support"
-- #87: "Night theme for accessibility"
 ```
 
 The reason must be substantive and durable: project scope, a technical constraint, or a strategic choice. "Too busy right now" is a deferral, not a rejection; leave that issue open.

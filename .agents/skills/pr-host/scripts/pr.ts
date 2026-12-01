@@ -1,16 +1,33 @@
 #!/usr/bin/env node
 /**
  * One interface to a pull request on GitHub (`gh`) or Forgejo/Gitea (`gt`), with the CLI chosen
- * by the remote's host rather than by what is installed. Prints JSON (or a URL for `comment`).
+ * by the remote's host rather than by what is installed. Prints JSON (or a URL for `comment` and
+ * `create`).
  *
+ *   node pr.ts base [--remote <name>]
  *   node pr.ts context [PR] [--remote <name>]
  *   node pr.ts checks [PR] [--wait] [--sha <sha>] [--remote <name>]
  *   node pr.ts comment --marker <m> --body-file <f> [PR | --issue <n>] [--remote <name>]
  *   node pr.ts review --marker <m> --body-file <f> [--comments-file <f>] [--request-changes] [PR]
+ *   node pr.ts resolve <thread-id>... [--pr <PR>] [--remote <name>]
+ *   node pr.ts merge [PR] --method squash|merge|rebase --sha <sha> [--delete-branch] [--remote <name>]
+ *   node pr.ts ready [PR] [--remote <name>]
+ *   node pr.ts create --base <ref> --head <branch|OWNER:BRANCH> --title <t> --body-file <f> [--draft]
+ *                     [--remote <name>]
  *
  * PR is a number, URL or head branch; without one, the current branch's PR. `--remote` picks the
  * remote that hosts the PR (default: `upstream`, else `origin`, else the only remote).
+ * `base` works before a PR exists: `{host, cli, repo, remote, defaultBranch}` of that remote.
  * `review` posts as the host's review agent, else falls back to your marker comment.
+ * `resolve` takes the `id`s of `context.unresolvedThreads[]` as positionals (never a PR, so a
+ * numeric Forgejo id is not mistaken for one) and prints `{number, resolved}`.
+ * `merge` needs `--sha`, the head you reviewed: it exits 6 without merging when the head moved,
+ * and prints `{number, url, state, method, mergeCommit}`. `--delete-branch` then deletes the
+ * PR's head branch in its head repository and adds `branchDeleted`, with `reason` when the host
+ * refused; that never fails the merge.
+ * `ready` prints `{number, url, draft}`. `create` prints the new PR's URL, in the repository of
+ * the remote; use `OWNER:BRANCH` as `--head` for a fork.
+ * `checks --wait` without `--sha` guards with the local HEAD when the PR head is the current branch.
  * Exit codes: 1 failure, 2 usage, 4 no login, 6 the PR head is not `--sha`, 8 checks pending.
  */
 
@@ -22,6 +39,7 @@ import {
   type Check,
   type Cli,
   type Host,
+  type MergeMethod,
   type PullSummary,
   type Repo,
   type ReviewEvent,
@@ -47,6 +65,8 @@ export interface Target extends Repo {
   login: string | null;
   selector: string;
   remotes: Remote[];
+  /** The local remote that picked the repository; null when a PR URL did */
+  remote: string | null;
 }
 export interface Checks {
   /** `required` unless the base branch requires no checks; then every check counts */
@@ -74,7 +94,7 @@ export interface Context {
   state: View["state"];
   draft: boolean;
   mergeable: boolean | null;
-  base: { repo: string; ref: string; remote: string | null };
+  base: { repo: string; ref: string; remote: string | null; isDefault: boolean };
   head: { repo: string | null; ref: string; sha: string; remote: string | null };
   reviewDecision: string | null;
   checks: Checks;
@@ -161,13 +181,12 @@ function hostname(url: string): string {
 export function resolveTarget(run: Run, opts: { pr?: string; remote?: string }): Target {
   const remotes = parseRemotes(run("git", ["remote", "-v"]).stdout);
   const url = opts.pr?.match(/^https?:\/\/([^/]+)\/([^/]+\/[^/]+)\/pulls?\/(\d+)/);
-  const { host, repo } = url
-    ? { host: url[1].toLowerCase(), repo: url[2] }
-    : pickRemote(remotes, opts.remote);
+  const picked = url ? null : pickRemote(remotes, opts.remote);
+  const { host, repo } = picked ?? { host: url![1].toLowerCase(), repo: url![2] };
   const selector = url
     ? url[3]
     : (opts.pr?.replace(/^#/, "") ?? run("git", ["branch", "--show-current"]).stdout.trim());
-  const common = { host, repo, selector, remotes };
+  const common = { host, repo, selector, remotes, remote: picked?.name ?? null };
 
   type GhAccount = { state: string; active: boolean; login: string };
   const ghStatus = run("gh", ["auth", "status", "--json", "hosts"]);
@@ -281,7 +300,12 @@ export function context(run: Run, t: Target): Context {
     state: v.state,
     draft: v.draft,
     mergeable: v.mergeable,
-    base: { repo: t.repo, ref: v.baseRef, remote: remoteFor(t.remotes, t.host, t.repo) },
+    base: {
+      repo: t.repo,
+      ref: v.baseRef,
+      remote: remoteFor(t.remotes, t.host, t.repo),
+      isDefault: v.baseRef === t.cli.defaultBranch(run, t),
+    },
     head: {
       repo: v.headRepo,
       ref: v.headRef,
@@ -307,9 +331,15 @@ export function checks(
   opts: { wait?: boolean; sha?: string; sleep?: (ms: number) => void },
 ): ChecksResult {
   const v = view(run, t);
+  // Only a PR whose branch is checked out can be guarded by what is checked out
+  const local =
+    opts.wait && !opts.sha && v.headRef === run("git", ["branch", "--show-current"]).stdout.trim()
+      ? run("git", ["rev-parse", "HEAD"]).stdout.trim()
+      : "";
+  const want = opts.sha ?? local;
   const guard = (sha: string) => {
-    if (opts.sha && !sha.startsWith(opts.sha)) {
-      throw new ExitError(`PR #${v.number} head is ${sha}, not ${opts.sha}`, 6);
+    if (want && !sha.startsWith(want)) {
+      throw new ExitError(`PR #${v.number} head is ${sha}, not ${want}`, 6);
     }
   };
   guard(v.headSha);
@@ -395,6 +425,96 @@ export function review(
   return { as: "reviewer", login: agent.login, url: url || v.url };
 }
 
+export interface BaseInfo {
+  host: string;
+  cli: Cli;
+  repo: string;
+  remote: string | null;
+  defaultBranch: string;
+}
+
+/** The repository a remote points at, resolved before any PR exists. */
+export function base(run: Run, t: Target): BaseInfo {
+  return {
+    host: t.host,
+    cli: t.cli.cli,
+    repo: t.repo,
+    remote: t.remote ?? remoteFor(t.remotes, t.host, t.repo),
+    defaultBranch: t.cli.defaultBranch(run, t),
+  };
+}
+
+/** Resolves the inline conversations by id. */
+export function resolveThreads(
+  run: Run,
+  t: Target,
+  ids: (string | number)[],
+): { number: number; resolved: (string | number)[] } {
+  const v = view(run, t);
+  t.cli.resolve(run, t, v.number, ids);
+  return { number: v.number, resolved: ids };
+}
+
+export interface MergeResult {
+  number: number;
+  url: string;
+  state: View["state"];
+  method: MergeMethod;
+  mergeCommit: string | null;
+  branchDeleted?: boolean;
+  reason?: string;
+}
+
+/** Merges only while the head is `sha`, then reads the result back from the host. */
+export function merge(
+  run: Run,
+  t: Target,
+  opts: { method: MergeMethod; sha: string; deleteBranch?: boolean },
+): MergeResult {
+  const before = view(run, t);
+  if (!before.headSha.startsWith(opts.sha)) {
+    throw new ExitError(`PR #${before.number} head is ${before.headSha}, not ${opts.sha}`, 6);
+  }
+  // The full sha lets the CLI refuse a push that lands between the check and the merge
+  t.cli.merge(run, t, before.number, opts.method, before.headSha);
+  const after = view(run, t, String(before.number));
+  const result: MergeResult = {
+    number: after.number,
+    url: after.url,
+    state: after.state,
+    method: opts.method,
+    mergeCommit: after.mergeCommit,
+  };
+  if (opts.deleteBranch) {
+    // The PR's own head repo and ref, never a remote guessed from a branch name
+    const reason = before.headRepo
+      ? t.cli.deleteBranch(run, t, before.headRepo, before.headRef)
+      : "the head repository is gone";
+    result.branchDeleted = reason === null;
+    if (reason !== null) result.reason = reason;
+  }
+  return result;
+}
+
+/** Marks a draft PR ready; a PR that is not a draft is left alone. */
+export function ready(run: Run, t: Target): { number: number; url: string; draft: boolean } {
+  const v = view(run, t);
+  if (v.draft) t.cli.ready(run, t, v.number);
+  return { number: v.number, url: v.url, draft: false };
+}
+
+/** Creates the PR in the base repository the remote points at; returns its URL. */
+export function create(
+  run: Run,
+  t: Target,
+  opts: { base: string; head: string; title: string; bodyFile: string; draft: boolean },
+): string {
+  return t.cli.create(run, t, {
+    ...opts,
+    remote: t.remote ?? remoteFor(t.remotes, t.host, t.repo),
+  });
+}
+
 /** Every PR of the target's repository, for matching branches to PRs. */
 export function listPulls(run: Run, t: Target): PullSummary[] {
   return t.cli.pulls(run, t);
@@ -429,12 +549,29 @@ function sleepSync(ms: number) {
 }
 
 const USAGE = `usage:
+  pr.ts base [--remote <name>]
   pr.ts context [PR] [--remote <name>]
   pr.ts checks [PR] [--wait] [--sha <sha>] [--remote <name>]
   pr.ts comment --marker <m> --body-file <f> [PR | --issue <n>] [--remote <name>]
-  pr.ts review --marker <m> --body-file <f> [--comments-file <f>] [--request-changes] [PR] [--remote <name>]`;
-const VALUE_FLAGS = ["remote", "sha", "marker", "body-file", "issue", "comments-file"];
-const BOOLEAN_FLAGS = ["wait", "request-changes"];
+  pr.ts review --marker <m> --body-file <f> [--comments-file <f>] [--request-changes] [PR] [--remote <name>]
+  pr.ts resolve <thread-id>... [--pr <PR>] [--remote <name>]
+  pr.ts merge [PR] --method squash|merge|rebase --sha <sha> [--delete-branch] [--remote <name>]
+  pr.ts ready [PR] [--remote <name>]
+  pr.ts create --base <ref> --head <branch|OWNER:BRANCH> --title <t> --body-file <f> [--draft] [--remote <name>]`;
+const VALUE_FLAGS = [
+  "remote",
+  "sha",
+  "marker",
+  "body-file",
+  "issue",
+  "comments-file",
+  "pr",
+  "method",
+  "base",
+  "head",
+  "title",
+];
+const BOOLEAN_FLAGS = ["wait", "request-changes", "delete-branch", "draft"];
 
 export function main(argv: string[], run: Run): { stdout: string; code: number } {
   const [command, ...rest] = argv;
@@ -448,11 +585,49 @@ export function main(argv: string[], run: Run): { stdout: string; code: number }
     else if (name) throw new ExitError(USAGE, 2);
     else positional.push(rest[i]);
   }
-  const pr = positional[0];
-  if (positional.length > 1) throw new ExitError(USAGE, 2);
+  // `resolve` takes thread ids as positionals, so its PR comes from --pr
+  const ids = command === "resolve";
+  const pr = ids ? flags.get("pr") : positional[0];
+  if (!ids && positional.length > 1) throw new ExitError(USAGE, 2);
   const target = () => resolveTarget(run, { pr, remote: flags.get("remote") });
 
   switch (command) {
+    case "base":
+      return { stdout: JSON.stringify(base(run, target()), null, 2), code: 0 };
+    case "resolve": {
+      if (!positional.length) throw new ExitError(USAGE, 2);
+      const result = resolveThreads(run, target(), positional);
+      return { stdout: JSON.stringify(result, null, 2), code: 0 };
+    }
+    case "merge": {
+      const method = flags.get("method");
+      const sha = flags.get("sha");
+      if (!sha || !["squash", "merge", "rebase"].includes(method ?? "")) {
+        throw new ExitError(USAGE, 2);
+      }
+      const result = merge(run, target(), {
+        method: method as MergeMethod,
+        sha,
+        deleteBranch: flags.has("delete-branch"),
+      });
+      return { stdout: JSON.stringify(result, null, 2), code: 0 };
+    }
+    case "ready":
+      return { stdout: JSON.stringify(ready(run, target()), null, 2), code: 0 };
+    case "create": {
+      const [baseRef, head, title, bodyFile] = ["base", "head", "title", "body-file"].map((f) =>
+        flags.get(f),
+      );
+      if (!baseRef || !head || !title || !bodyFile || pr) throw new ExitError(USAGE, 2);
+      const url = create(run, target(), {
+        base: baseRef,
+        head,
+        title,
+        bodyFile,
+        draft: flags.has("draft"),
+      });
+      return { stdout: url, code: 0 };
+    }
     case "context":
       return { stdout: JSON.stringify(context(run, target()), null, 2), code: 0 };
     case "checks": {

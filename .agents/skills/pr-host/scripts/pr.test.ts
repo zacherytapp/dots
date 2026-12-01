@@ -43,7 +43,7 @@ const GT_AUTH = out([
   { host: "https://forgejo.example.com", user: "me", active: true, credential_available: true },
 ]);
 
-const gtRules = (overrides: [string, Partial<Result>][] = []): Parameters<typeof fake>[0] => [
+const gtRules = (overrides: Parameters<typeof fake>[0] = []): Parameters<typeof fake>[0] => [
   ...overrides,
   ["git remote -v", FORGEJO_REMOTES],
   ["git branch --show-current", { stdout: "feature\n" }],
@@ -100,6 +100,10 @@ const gtRules = (overrides: [string, Partial<Result>][] = []): Parameters<typeof
       { id: 34, path: "b.ts", line: 8, resolver: "rev", author: "me", url: "u4", body: "Fixed" },
     ]),
   ],
+  [
+    "gt repo view --repo https://forgejo.example.com/me/app --json default_branch",
+    out({ default_branch: "main" }),
+  ],
   ["gt issue view 6", out({ number: 6, kind: "pull", state: "open", title: "Other PR", url: "x" })],
   [
     "gt issue view 9 --repo https://forgejo.example.com/other/lib",
@@ -120,7 +124,7 @@ test("context on Forgejo: picks gt by host, splits remotes, and normalizes the P
     { host: ctx.host, cli: ctx.cli, login: ctx.login, state: ctx.state, mergeable: ctx.mergeable },
     { host: "forgejo.example.com", cli: "gt", login: "me", state: "open", mergeable: true },
   );
-  assert.deepEqual(ctx.base, { repo: "me/app", ref: "main", remote: "origin" });
+  assert.deepEqual(ctx.base, { repo: "me/app", ref: "main", remote: "origin", isDefault: true });
   assert.deepEqual(ctx.head, { repo: "bob/app", ref: "feature", sha: "abc123", remote: "fork" });
   assert.equal(ctx.reviewDecision, null);
   assert.deepEqual(ctx.checks, {
@@ -183,6 +187,10 @@ const ghRules = (overrides: [string, Partial<Result>][] = []): Parameters<typeof
   ],
   ["gh pr view", out(GH_VIEW)],
   [
+    "gh repo view github.com/acme/app --json defaultBranchRef",
+    out({ defaultBranchRef: { name: "main" } }),
+  ],
+  [
     "gh pr checks 12 -R github.com/acme/app --required",
     out([
       { name: "build", state: "SUCCESS", bucket: "pass" },
@@ -237,7 +245,12 @@ test("context on GitHub: prefers the upstream remote and reads closing reference
     [ctx.cli, ctx.state, ctx.draft, ctx.mergeable, ctx.reviewDecision],
     ["gh", "open", true, false, "changes_requested"],
   );
-  assert.deepEqual(ctx.base, { repo: "acme/app", ref: "trunk", remote: "upstream" });
+  assert.deepEqual(ctx.base, {
+    repo: "acme/app",
+    ref: "trunk",
+    remote: "upstream",
+    isDefault: false,
+  });
   assert.deepEqual(ctx.checks, { scope: "required", state: "pass", failing: [], pending: [] });
   assert.deepEqual(ctx.unresolvedThreads, [
     { id: "T2", path: "y.go", line: 20, author: "rev", url: "t2", body: "Handle nil" },
@@ -367,6 +380,320 @@ test("comment creates an issue comment on Forgejo when none carries the marker",
   const create = calls.find((c) => c.line.startsWith("gt issue comment create"));
   assert.equal(create?.input, "<!-- sf-quality-gate:report -->\nreport");
   assert.ok(!calls.some((c) => c.line.startsWith("gt pr view")));
+});
+
+test("base resolves the remote's repository and default branch before any PR exists", () => {
+  const gtOut = JSON.parse(main(["base"], fake(gtRules()).run).stdout);
+  assert.deepEqual(gtOut, {
+    host: "forgejo.example.com",
+    cli: "gt",
+    repo: "me/app",
+    remote: "origin",
+    defaultBranch: "main",
+  });
+  const ghOut = JSON.parse(
+    main(
+      ["base", "--remote", "origin"],
+      fake(
+        ghRules([
+          [
+            "gh repo view github.com/me/app --json defaultBranchRef",
+            out({ defaultBranchRef: { name: "main" } }),
+          ],
+        ]),
+      ).run,
+    ).stdout,
+  );
+  assert.deepEqual(ghOut, {
+    host: "github.com",
+    cli: "gh",
+    repo: "me/app",
+    remote: "origin",
+    defaultBranch: "main",
+  });
+});
+
+test("resolve takes thread ids positionally and the PR from --pr or the current branch", () => {
+  const gtc = fake(gtRules([["gt pr review resolve", {}]]));
+  const r = JSON.parse(main(["resolve", "31", "33", "--pr", "7"], gtc.run).stdout);
+  assert.deepEqual(r, { number: 7, resolved: ["31", "33"] });
+  assert.ok(
+    gtc.calls.some(
+      (c) => c.line === "gt pr review resolve 7 31 --repo https://forgejo.example.com/me/app",
+    ),
+  );
+  assert.ok(gtc.calls.some((c) => c.line.startsWith("gt pr review resolve 7 33 ")));
+
+  const ghc = fake(ghRules([["gh api graphql", out({ data: {} })]]));
+  const g = JSON.parse(main(["resolve", "T2", "--pr", "12"], ghc.run).stdout);
+  assert.deepEqual(g, { number: 12, resolved: ["T2"] });
+  const call = ghc.calls.find((c) => c.line.includes("resolveReviewThread"));
+  assert.match(call?.line ?? "", /--hostname github\.com/);
+  assert.match(call?.line ?? "", /-f id=T2/);
+
+  assert.throws(
+    () => main(["resolve", "--pr", "7"], fake(gtRules()).run),
+    (e: ExitError) => e.code === 2,
+  );
+  const failing = fake(gtRules([["gt pr review resolve 7 31", { code: 1, stderr: "nope" }]]));
+  assert.throws(
+    () => main(["resolve", "31", "--pr", "7"], failing.run),
+    (e: ExitError) => e.code === 1 && /nope/.test(e.message),
+  );
+});
+
+/** A gt PR view that turns merged once `gt pr merge` ran. */
+function mergeRules(opts: { mergeCode?: number; deleteCode?: number } = {}) {
+  let merged = false;
+  const view = {
+    number: 7,
+    title: "Add login",
+    url: "https://forgejo.example.com/me/app/pulls/7",
+    draft: false,
+    mergeable: true,
+    review_decision: "",
+    base: "main",
+    head: "feature",
+    head_repo: "bob/app",
+    head_sha: "abc123",
+    body: "",
+  };
+  return gtRules([
+    ["gt pr merge", () => ((merged = !opts.mergeCode), { code: opts.mergeCode ?? 0 })],
+    [
+      "gt api -X DELETE",
+      { code: opts.deleteCode ?? 0, stderr: opts.deleteCode ? "403 protected branch" : "" },
+    ],
+    [
+      "gt pr view",
+      () =>
+        out({
+          ...view,
+          state: merged ? "merged" : "open",
+          merge_commit_sha: merged ? "9999999" : null,
+        }),
+    ],
+  ]);
+}
+
+test("merge refuses a moved head with exit 6 before merging", () => {
+  const { run, calls } = fake(mergeRules());
+  assert.throws(
+    () => main(["merge", "7", "--method", "squash", "--sha", "0000000"], run),
+    (e: ExitError) => e.code === 6,
+  );
+  assert.ok(!calls.some((c) => c.line.startsWith("gt pr merge")));
+});
+
+test("merge needs --sha and a known --method", () => {
+  for (const args of [
+    ["merge", "7", "--method", "squash"],
+    ["merge", "7", "--sha", "abc123"],
+    ["merge", "7", "--sha", "abc123", "--method", "yolo"],
+  ]) {
+    assert.throws(
+      () => main(args, fake(mergeRules()).run),
+      (e: ExitError) => e.code === 2,
+    );
+  }
+});
+
+test("merge on Forgejo guards the head, reads back the merge commit and deletes the head branch", () => {
+  const { run, calls } = fake(mergeRules());
+  const r = JSON.parse(
+    main(["merge", "7", "--method", "squash", "--sha", "abc", "--delete-branch"], run).stdout,
+  );
+  assert.deepEqual(r, {
+    number: 7,
+    url: "https://forgejo.example.com/me/app/pulls/7",
+    state: "merged",
+    method: "squash",
+    mergeCommit: "9999999",
+    branchDeleted: true,
+  });
+  const merge = calls.find((c) => c.line.startsWith("gt pr merge"));
+  assert.equal(
+    merge?.line,
+    "gt pr merge 7 --repo https://forgejo.example.com/me/app --method squash --match-head-commit abc123 --yes",
+  );
+  const del = calls.find((c) => c.line.startsWith("gt api -X DELETE"));
+  assert.equal(
+    del?.line,
+    "gt api -X DELETE --host https://forgejo.example.com repos/bob/app/branches/feature",
+  );
+});
+
+test("a failed branch delete is reported without failing the merge", () => {
+  const { run } = fake(mergeRules({ deleteCode: 1 }));
+  const r = JSON.parse(
+    main(["merge", "7", "--method", "merge", "--sha", "abc123", "--delete-branch"], run).stdout,
+  );
+  assert.deepEqual([r.state, r.branchDeleted, r.reason], ["merged", false, "403 protected branch"]);
+});
+
+test("merge maps the CLI's exit 6 to a head mismatch and other failures to 1", () => {
+  const args = ["merge", "7", "--method", "rebase", "--sha", "abc123"];
+  assert.throws(
+    () => main(args, fake(mergeRules({ mergeCode: 6 })).run),
+    (e: ExitError) => e.code === 6,
+  );
+  assert.throws(
+    () => main(args, fake(mergeRules({ mergeCode: 1 })).run),
+    (e: ExitError) => e.code === 1,
+  );
+});
+
+test("merge on GitHub passes the method and head guard and deletes through the head repo", () => {
+  let merged = false;
+  const { run, calls } = fake([
+    ["gh pr merge", () => ((merged = true), {})],
+    ["gh api --hostname github.com -X DELETE", {}],
+    [
+      "gh pr view",
+      () =>
+        out({
+          ...GH_VIEW,
+          isDraft: false,
+          headRepository: { nameWithOwner: "me/app" },
+          state: merged ? "MERGED" : "OPEN",
+          mergeCommit: merged ? { oid: "5555555" } : null,
+        }),
+    ],
+    ...ghRules(),
+  ]);
+  const r = JSON.parse(
+    main(["merge", "12", "--method", "squash", "--sha", "def456", "--delete-branch"], run).stdout,
+  );
+  assert.deepEqual([r.state, r.mergeCommit, r.branchDeleted], ["merged", "5555555", true]);
+  assert.ok(
+    calls.some(
+      (c) => c.line === "gh pr merge 12 -R github.com/acme/app --squash --match-head-commit def456",
+    ),
+  );
+  assert.ok(
+    calls.some(
+      (c) =>
+        c.line === "gh api --hostname github.com -X DELETE repos/me/app/git/refs/heads/fix-crash",
+    ),
+  );
+});
+
+test("ready marks a draft PR ready, and leaves a ready one alone", () => {
+  const gh = fake([["gh pr ready", {}], ...ghRules()]);
+  const r = JSON.parse(main(["ready", "12"], gh.run).stdout);
+  assert.deepEqual(r, { number: 12, url: "https://github.com/acme/app/pull/12", draft: false });
+  assert.ok(gh.calls.some((c) => c.line === "gh pr ready 12 -R github.com/acme/app"));
+
+  const gt = fake(gtRules([["gt pr ready", {}]]));
+  main(["ready", "7"], gt.run);
+  assert.ok(!gt.calls.some((c) => c.line.startsWith("gt pr ready")));
+});
+
+test("ready on Forgejo runs gt pr ready for a draft", () => {
+  const draft = out({
+    number: 7,
+    title: "t",
+    url: "u7",
+    state: "open",
+    draft: true,
+    base: "main",
+    head: "feature",
+    head_repo: "bob/app",
+    head_sha: "abc123",
+    body: "",
+  });
+  const gt = fake(
+    gtRules([
+      ["gt pr view", draft],
+      ["gt pr ready", {}],
+    ]),
+  );
+  main(["ready", "7"], gt.run);
+  assert.ok(
+    gt.calls.some((c) => c.line === "gt pr ready 7 --repo https://forgejo.example.com/me/app"),
+  );
+});
+
+test("create opens the PR in the base repository and prints its URL", () => {
+  const gh = fake([
+    ["gh pr create", { stdout: "Creating...\nhttps://github.com/acme/app/pull/40\n" }],
+    ...ghRules(),
+  ]);
+  const url = withBody("body", (file) =>
+    main(
+      [
+        "create",
+        "--base",
+        "trunk",
+        "--head",
+        "me:topic",
+        "--title",
+        "T",
+        "--body-file",
+        file,
+        "--draft",
+      ],
+      gh.run,
+    ),
+  ).stdout;
+  assert.equal(url, "https://github.com/acme/app/pull/40");
+  const call = gh.calls.find((c) => c.line.startsWith("gh pr create"))?.line ?? "";
+  assert.match(
+    call,
+    /^gh pr create --repo github\.com\/acme\/app --base trunk --head me:topic --title T --body-file .+ --draft$/,
+  );
+
+  const gt = fake(
+    gtRules([["gt pr create", out({ url: "https://forgejo.example.com/me/app/pulls/8" })]]),
+  );
+  const u = withBody("body", (file) =>
+    main(
+      [
+        "create",
+        "--remote",
+        "origin",
+        "--base",
+        "main",
+        "--head",
+        "topic",
+        "--title",
+        "T",
+        "--body-file",
+        file,
+      ],
+      gt.run,
+    ),
+  ).stdout;
+  assert.equal(u, "https://forgejo.example.com/me/app/pulls/8");
+  const g = gt.calls.find((c) => c.line.startsWith("gt pr create"))?.line ?? "";
+  assert.match(
+    g,
+    /^gt pr create --remote origin --base main --head topic --title T --body-file .+ --yes --json url$/,
+  );
+
+  assert.throws(
+    () => main(["create", "--base", "main", "--title", "T"], gt.run),
+    (e: ExitError) => e.code === 2,
+  );
+});
+
+test("checks --wait guards with the local HEAD only when the PR is the current checkout", () => {
+  const local = (branch: string, head: string): [string, Partial<Result>][] => [
+    ["git branch --show-current", { stdout: `${branch}\n` }],
+    ["git rev-parse HEAD", { stdout: `${head}\n` }],
+  ];
+  assert.throws(
+    () => main(["checks", "12", "--wait"], fake(ghRules(local("fix-crash", "0000000"))).run),
+    (e: ExitError) => e.code === 6,
+  );
+  const same = main(["checks", "12", "--wait"], fake(ghRules(local("fix-crash", "def456"))).run);
+  assert.equal(same.code, 0);
+  const other = main(["checks", "12", "--wait"], fake(ghRules(local("elsewhere", "0000000"))).run);
+  assert.equal(other.code, 0);
+  // no --wait: never consults git for a default
+  const { run, calls } = fake(ghRules(local("fix-crash", "0000000")));
+  main(["checks", "12"], run);
+  assert.ok(!calls.some((c) => c.line.startsWith("git rev-parse")));
 });
 
 const AGENT = ENV_LOGINS.reviewer;

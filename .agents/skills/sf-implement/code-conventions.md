@@ -1,35 +1,9 @@
-# Salesforce Code Conventions
+# Salesforce code conventions
 
-## Precedence
+The repository's `AGENTS.md`, contribution guide, ADRs, Code Analyzer config, formatter and neighbouring source win. Infer from them the headers, ApexDoc tags, sharing, error, trigger-framework, assertion and test-data conventions before writing.
 
-Discover and follow the target repository's `AGENTS.md`, contribution guide, ADRs, Code Analyzer/PMD configuration, formatter, and nearby source. Repository conventions supersede this reference.
-
-## Shared standards
-
-In Apex, avoid untyped `Object` and `Map<String, Object>` boundaries when a DTO or platform type fits, and reusing platform capabilities before writing infrastructure.
-
-## Comments and documentation
-
-Infer conventions from configured rules and representative neighboring files before adding headers or documentation.
-
-- Add ApexDoc only where repository rules or a genuinely non-obvious public contract require it.
-- Match the project's existing tags and format. Never inject a personal author name, invent a group, or claim a PMD rule is enabled without reading the active configuration.
-- Preserve repository-required copyright or generated headers.
-- Use inline comments for a non-obvious reason or platform constraint, not to narrate code.
-- Follow the repository's policy for issue, ADR, and documentation references; do not declare a personal preference absolute.
-- Avoid metadata comments unless the repository intentionally maintains them and retrieve/deploy round-trips preserve them.
-
-## Apex
-
-- Follow the project's sharing, CRUD/FLS, error, trigger-framework, assertion, and test-data conventions.
-- Design bulk behavior from the real entry point and transaction, not from a blanket pattern.
-- Add dependency injection, wrappers, recursion tracking, or asynchronous work only when the concrete boundary requires it.
-- Guard recursion as [sf-rules.md](sf-rules.md#recursion) describes.
-
-## LWC and JavaScript
-
-Follow configured ESLint, Prettier, JSDoc, component, accessibility, and testing conventions. Document public contracts only when names and types do not make them clear.
-
-## Branch naming
-
-Use the repository's branch convention. Otherwise use short kebab-case names that state the outcome and include the ticket ID, prefixed by intent (`feature/`, `fix/`, `refactor/`, `test/`, `docs/`, `chore/`), for example `fix/1234-handle-expired-token`.
+- Add ApexDoc only where repository rules or a non-obvious public contract need it. Never add a personal author name, or claim a PMD rule is enabled without reading the active config. Keep required copyright or generated headers.
+- Comments state a non-obvious reason or platform constraint. Add metadata comments only when the repository keeps them and retrieve/deploy round-trips preserve them.
+- An untyped `Object` or `Map<String, Object>` crossing a boundary is a smell when a DTO or platform type fits.
+- Design bulk behavior from the real entry point and transaction. Add dependency injection, wrappers, recursion tracking or async work only when a concrete boundary needs it; guard recursion as [sf-rules.md](sf-rules.md#recursion) describes.
+- Branches follow the repository's convention, else `<intent>/<ticket>-<outcome>` in kebab case, e.g. `fix/1234-handle-expired-token`.

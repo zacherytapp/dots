@@ -2,15 +2,14 @@
 
 ## Overview
 
-`.agents/` in the dots repo, stowed to `~/.agents`, holds shared agent skills and hooks. It is no longer a standalone repo. Dev tooling, commands and formatting rules live at the dots repo root (see the root `AGENTS.md`).
+`.agents/` in the dots repo, stowed to `~/.agents`, holds shared agent skills and hooks. Dev tooling, commands and formatting rules live at the dots repo root.
 
 ## Repository structure
 
 - `skills/` — third-party and local agent skills.
 - `.skill-lock.json` — installation receipt for third-party skills currently on disk, not a desired-state manifest. Local skills are intentionally absent. Run the owning installer to create or refresh receipt hashes; the validator only prunes/checks stale entries.
 - `hooks/` — accidental-use guardrails for common destructive command forms, environment files, and large writes. They are not a security boundary; see `hooks/README.md`.
-- `scripts/validate-skills.ts` — skill validator (TypeScript, run by Node directly), run as `pnpm check:skills` from the repo root.
-- `.pi/tasks/` — ignored transient Pi session state.
+- `scripts/validate-skills.ts` — skill validator, run as `pnpm check:skills` from the repo root. It also checks the Claude-only skills that live as real directories in `../.claude/skills/` (`clean-disk`).
 
 ## Key rules
 
@@ -19,10 +18,6 @@
 - Skills with `disable-model-invocation: true` start only when the user invokes them; the model can't load them through the Skill tool. A skill that builds on one must link its `SKILL.md` and tell the agent to read it, which `check:skills` enforces.
 - `CLAUDE.md` is a symlink to this file.
 - Don't add a `package.json`, lockfile or formatter config here; use the repo-root tooling.
-
-## Commands
-
-From the dots repo root: `pnpm check:skills`, `pnpm test` (includes the hook behavioral tests), `pnpm lint`, `pnpm format`, or `pnpm check` for everything.
 
 ## Local custom skills
 

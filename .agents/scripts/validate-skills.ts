@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Validates .agents/skills: metadata, size, links and anchors, skill and hook
+// Validates .agents/skills and the Claude-only skill dirs in .claude/skills: metadata, line and
+// character budgets, lines duplicated across skills, links and anchors, skill and hook
 // references, the vendored-skill lock and the local inventory in AGENTS.md.
 
 import fs from "node:fs";
@@ -32,14 +33,39 @@ const upstream = [
   "to-tickets",
   "to-spec",
   "implement",
-  "grill-with-docs",
   "grilling",
-  "domain-modeling",
-  "research",
-  "claude-handoff",
   "pr",
 ];
 const installed = new Set([...skillNames, ...upstream]);
+// Host skill links; absent when run from ~/.agents
+const hostSkills = path.resolve(root, "..", ".claude", "skills");
+// Claude-only skills live as real directories beside the links
+const claudeOnly = fs.existsSync(hostSkills)
+  ? fs
+      .readdirSync(hostSkills, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+  : [];
+const skills = [
+  ...skillNames.map((name) => ({
+    name,
+    dir: path.join(skillsRoot, name),
+    label: `skills/${name}`,
+  })),
+  ...claudeOnly.map((name) => ({
+    name,
+    dir: path.join(hostSkills, name),
+    label: `.claude/skills/${name}`,
+  })),
+];
+const ownerOf = (file: string) => skills.find((skill) => file.startsWith(skill.dir + path.sep));
+// Character budgets keep skills lean: SKILL.md (raised per skill with a `char-budget: <n>`
+// frontmatter line) and all Markdown in a skill's folder
+const SKILL_BUDGET = 6500;
+const FOLDER_BUDGET = 13000;
+// Lines at least this long that appear verbatim in two local skills are one rule with two owners
+const DUPLICATE_MIN = 40;
 // Skills only the user can start (Claude Code hides them from the model's Skill tool)
 const manualOnly = new Set<string>();
 const installedHooks = new Set(
@@ -113,48 +139,65 @@ function referencedSkillNames(content: string): Set<string> {
   return names;
 }
 
-for (const skillName of skillNames) {
-  const skillDir = path.join(skillsRoot, skillName);
+for (const { name: skillName, dir: skillDir, label } of skills) {
   const skillFile = path.join(skillDir, "SKILL.md");
   if (!fs.existsSync(skillFile)) {
-    fail(`skills/${skillName}: missing SKILL.md`);
+    fail(`${label}: missing SKILL.md`);
     continue;
   }
 
   const content = fs.readFileSync(skillFile, "utf8");
   const lines = content.replace(/\n$/, "").split("\n");
   if (!locked.has(skillName) && lines.length > 100) {
-    fail(`skills/${skillName}/SKILL.md: ${lines.length} lines (maximum 100)`);
+    fail(`${label}/SKILL.md: ${lines.length} lines (maximum 100)`);
   }
 
   const frontmatter = content.match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
   if (!frontmatter) {
-    fail(`skills/${skillName}/SKILL.md: missing frontmatter`);
+    fail(`${label}/SKILL.md: missing frontmatter`);
   } else {
     const name = frontmatter[1].match(/^name:\s*["']?([^\n"']+)["']?\s*$/m)?.[1];
     const description = frontmatter[1].match(/^description:\s*(.+)$/m)?.[1] ?? "";
     if (/^disable-model-invocation:\s*true\s*$/m.test(frontmatter[1])) manualOnly.add(skillName);
-    if (name !== skillName)
-      fail(`skills/${skillName}/SKILL.md: frontmatter name is ${name ?? "missing"}`);
+    if (name !== skillName) fail(`${label}/SKILL.md: frontmatter name is ${name ?? "missing"}`);
     if (!locked.has(skillName) && !/^[^.]+\. Use when\b/.test(description)) {
       fail(
-        `skills/${skillName}/SKILL.md: description must state a capability, then a sentence beginning "Use when"`,
+        `${label}/SKILL.md: description must state a capability, then a sentence beginning "Use when"`,
       );
     }
-    if (!locked.has(skillName) && description.length > 1024) {
-      fail(`skills/${skillName}/SKILL.md: description exceeds 1024 characters`);
+    const budget = Number(
+      frontmatter[1].match(/^\s*char-budget:\s*(\d+)\s*$/m)?.[1] ?? SKILL_BUDGET,
+    );
+    if (!locked.has(skillName) && content.length > budget) {
+      fail(`${label}/SKILL.md: ${content.length} characters (budget ${budget})`);
     }
+    if (!locked.has(skillName) && description.length > 1024) {
+      fail(`${label}/SKILL.md: description exceeds 1024 characters`);
+    }
+  }
+  const folderSize = markdownFiles(skillDir).reduce(
+    (total, file) => total + fs.readFileSync(file, "utf8").length,
+    0,
+  );
+  if (!locked.has(skillName) && folderSize > FOLDER_BUDGET) {
+    fail(`${label}: ${folderSize} characters of Markdown (budget ${FOLDER_BUDGET})`);
   }
 }
 
-const markdown = markdownFiles(skillsRoot);
+const markdown = [
+  ...markdownFiles(skillsRoot),
+  ...claudeOnly.flatMap((name) => markdownFiles(path.join(hostSkills, name))),
+];
+const lineOwners = new Map<string, Set<string>>();
+const localText: string[] = [];
 const anchorCache = new Map<string, Set<string>>();
 for (const file of markdown) {
   const relativeFile = path.relative(root, file);
   const rawContent = fs.readFileSync(file, "utf8");
   const content = contentOutsideFences(rawContent);
   // Vendored skills keep upstream prose, so only local skills get the dependency checks below
-  const vendored = locked.has(path.relative(skillsRoot, file).split(path.sep)[0]);
+  const owner = ownerOf(file);
+  const vendored = locked.has(owner?.name ?? "");
   // Inline code holds example syntax like `[the mock](mock.html)`, not real links
   const linkable = content.replace(/`[^`\n]+`/g, "");
   const linkPattern = /\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
@@ -178,6 +221,15 @@ for (const file of markdown) {
   }
 
   if (!vendored) {
+    localText.push(rawContent);
+    const body = content.replace(/^---\n[\s\S]*?\n---\n/, "");
+    for (const raw of body.split("\n")) {
+      const line = raw.trim().replace(/\s+/g, " ");
+      if (line.length < DUPLICATE_MIN || /^[|:\- ]+$/.test(line)) continue;
+      const owners = lineOwners.get(line) ?? new Set<string>();
+      owners.add(owner?.label ?? relativeFile);
+      lineOwners.set(line, owners);
+    }
     for (const dependency of referencedSkillNames(rawContent)) {
       if (!installed.has(dependency))
         fail(`${relativeFile}: references absent skill ${dependency}`);
@@ -216,13 +268,29 @@ for (const file of markdown) {
   }
 }
 
+for (const [line, owners] of lineOwners) {
+  if (owners.size > 1) {
+    fail(
+      `duplicated in ${[...owners].join(", ")}: "${line.slice(0, 80)}"; keep one owner and link it`,
+    );
+  }
+}
+
+// Every upstream entry must be one a local skill actually builds on
+const local = localText.join("\n");
+for (const name of upstream) {
+  const used = new RegExp(
+    `\`${name}\`|skills/${name}/|\\b${name} skill|mattpocock-skills:${name}\\b`,
+  );
+  if (!used.test(local)) fail(`upstream skill ${name} is referenced by no local skill; drop it`);
+}
+
 for (const skillName of locked) {
   if (!installed.has(skillName))
     fail(`.skill-lock.json: receipt references absent skill ${skillName}`);
 }
 
-// Host skill links (.claude/skills) must not dangle; absent when run from ~/.agents
-const hostSkills = path.resolve(root, "..", ".claude", "skills");
+// Host skill links (.claude/skills) must not dangle
 if (fs.existsSync(hostSkills)) {
   for (const entry of fs.readdirSync(hostSkills, { withFileTypes: true })) {
     if (entry.isSymbolicLink() && !fs.existsSync(path.join(hostSkills, entry.name, "SKILL.md"))) {
@@ -272,4 +340,4 @@ if (failures.length) {
   for (const failure of failures) console.error(`ERROR: ${failure}`);
   process.exit(1);
 }
-console.log(`validated ${skillNames.length} skills`);
+console.log(`validated ${skills.length} skills`);

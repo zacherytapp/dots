@@ -1,6 +1,6 @@
 # Requirements and Design Standards
 
-Apply these standards to issues, specs, and the design claims in code reviews.
+Apply these standards to issues and specs.
 
 - **Necessity:** confirm the behavior does not already exist and the problem merits a change.
 - **Directness:** prefer the smallest coherent design that uses the project's canonical layers and platform capabilities.

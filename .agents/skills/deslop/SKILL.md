@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Remove AI code slop
 
-Resolve the change's actual comparison point from PR metadata, the configured target branch, or the merge base. Check only that diff and remove AI-generated slop introduced by the change; never assume the default branch name.
+Diff against the PR base (`base.ref` from `node ~/.agents/skills/pr-host/scripts/pr.ts context`) or the merge base, and remove only the slop that diff introduces.
 
 ## Focus Areas
 

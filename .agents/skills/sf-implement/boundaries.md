@@ -1,14 +1,6 @@
 # Salesforce implementation boundaries
 
-Read before implementation. These constraints are absolute.
-
-## Valid outcomes
-
-1. Implement and commit Salesforce source on a feature branch in a worktree under `.worktrees/`.
-2. Dry-run and deploy validated source to a confirmed sandbox.
-3. Dry-run and deploy validated source to a confirmed scratch org.
-
-Never deploy to production, package metadata, edit package configuration, promote a package version, or target a Dev Hub for development/deployment. A ticket mentioning production or packaging is not authorization.
+Develop, dry-run and deploy only in a confirmed scratch org or sandbox, from a feature branch in a worktree under `.worktrees/`. Never deploy to production, package metadata, edit package configuration, promote a package version, or develop against a Dev Hub; a ticket that mentions production or packaging does not authorize it.
 
 ## Stop and ask
 
@@ -20,17 +12,6 @@ Never deploy to production, package metadata, edit package configuration, promot
 - The ticket asks for production deployment, packaging, or package creation.
 - Parallel tickets need more scratch orgs than the user approved.
 
-## Red flags
+## Never
 
-- Using an unconfirmed org, production, or the Dev Hub.
-- Two agents deploying to or testing in the same org at once, or changing the default `target-org` while others work.
-- Working in the primary checkout, on the resolved base branch, or detached; committing the worktree directory.
-- Ignoring source conflicts or assuming local source matches the org.
-- Skipping the tests a ticket lists or final regression validation, or breaking a rule in [sf-rules.md](sf-rules.md).
-- Writing tests beyond what the acceptance criteria, introduced risks, and coverage bar need.
-- Running `RunLocalTests` per ticket, separate coverage-only runs, or unchanged green tests again.
-- Skipping cheap checks such as queries, Jest, linting, Code Analyzer, and browser inspection.
-- Creating throwaway scripts when the `sf` CLI or repository tools suffice.
-- Leaving seeded data or deploying past failures.
-- Running `sf package`, `sf project deploy validate`, or `quick`, or editing package settings.
-- Mixing unrelated changes or continuing with unresolved blockers.
+Break a rule in [sf-rules.md](sf-rules.md) or skip a step of the skill, commit the `.worktrees/` directory itself, or write a throwaway script when the `sf` CLI or the repository's tools suffice.

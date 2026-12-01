@@ -16,18 +16,7 @@ A read-only final gate: find issues and report them. Do not fix code, commit, or
 
 ## Workflow
 
-Run the phases in [checks.md](checks.md) against the changed files and the callers, automation, and metadata they run with: issue compliance, find and grade (security, performance, metadata-driven values), order of execution, tests and coverage, deploy readiness. The gate grades with the same rubric as [sf-review-code](../sf-review-code/SKILL.md), so the two never disagree about what is a finding.
-
-Scan hits and checklist items are leads; record a finding only after tracing its execution context and citing `path:line`. Record each check you could not run, such as one that needs an org or git history, under **Not verified** rather than passing it.
-
-## Severity
-
-| Severity     | Definition                                                                                                           | Blocks Deploy? |
-| ------------ | -------------------------------------------------------------------------------------------------------------------- | -------------- |
-| **CRITICAL** | Fails at production scale or exposes data: a limit hit in bulk, a security hole at a user boundary, recursion        | **YES**        |
-| **HIGH**     | Breaks under realistic conditions or leaves a risk unproven: swallowed failures, untested criteria, config in code   | **YES**        |
-| **MEDIUM**   | Raises maintenance cost or leaves a minor risk: missing negative test, reinvented capability, business value in code | No             |
-| **LOW**      | Style inconsistency, naming deviation, test bloat, improvement opportunity                                           | No             |
+Run the phases in [checks.md](checks.md) against the changed files and the callers, automation, and metadata they run with, and grade each finding by its [severity](checks.md#severity). Record each check you could not run, such as one that needs an org or git history, under **Not verified** rather than passing it.
 
 ## Verdict
 

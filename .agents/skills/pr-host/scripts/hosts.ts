@@ -53,6 +53,8 @@ export interface View {
   headRef: string;
   headSha: string;
   headRepo: string | null;
+  /** The commit the host made when merging; null until merged */
+  mergeCommit: string | null;
   reviewDecision: string | null;
   body: string;
   /** Issues the host itself links as closed by the PR (GitHub only) */
@@ -78,6 +80,17 @@ export interface PullSummary {
   headSha: string;
   headRepo: string | null;
 }
+export type MergeMethod = "squash" | "merge" | "rebase";
+export interface CreateOpts {
+  base: string;
+  /** BRANCH, or OWNER:BRANCH for a fork */
+  head: string;
+  title: string;
+  bodyFile: string;
+  draft: boolean;
+  /** The local remote for the base repository, where the CLI wants one */
+  remote: string | null;
+}
 export interface Check {
   name: string;
   outcome: Outcome;
@@ -98,6 +111,17 @@ export interface Host {
   pulls(run: Run, r: Repo): PullSummary[];
   /** Submits a review as the login `r` runs under; returns its URL. Only where an agent can review */
   review?(run: Run, r: Repo, number: number, opts: ReviewOpts): string;
+  /** The repository's default branch */
+  defaultBranch(run: Run, r: Repo): string;
+  /** Resolves inline conversations by the ids `threads` reports; throws when one fails */
+  resolve(run: Run, r: Repo, number: number, ids: (string | number)[]): void;
+  /** Merges only while the head is `sha`; exit 6 from the CLI means it moved */
+  merge(run: Run, r: Repo, number: number, method: MergeMethod, sha: string): void;
+  /** Deletes a branch of `repo` (OWNER/REPO); returns why it could not, else null */
+  deleteBranch(run: Run, r: Repo, repo: string, ref: string): string | null;
+  ready(run: Run, r: Repo, number: number): void;
+  /** Creates the PR in `r`; returns its URL */
+  create(run: Run, r: Repo, opts: CreateOpts): string;
 }
 
 export class ExitError extends Error {
@@ -161,6 +185,7 @@ type GhView = {
   headRefName: string;
   headRefOid: string;
   headRepository: { nameWithOwner?: string } | null;
+  mergeCommit?: { oid: string } | null;
   body: string;
   closingIssuesReferences: {
     number: number;
@@ -186,17 +211,57 @@ type GhPull = {
 };
 
 const GH_VIEW =
-  "number,title,url,state,isDraft,mergeable,reviewDecision,baseRefName,headRefName,headRefOid,headRepository,body,closingIssuesReferences";
+  "number,title,url,state,isDraft,mergeable,reviewDecision,baseRefName,headRefName,headRefOid,headRepository,mergeCommit,body,closingIssuesReferences";
 const GH_BUCKET: Record<string, Outcome> = {
   pass: "pass",
   skipping: "pass",
   fail: "fail",
   cancel: "fail",
 };
+const GH_RESOLVE = `mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id isResolved}}}`;
 const GH_THREADS = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved path line comments(first:1){nodes{url body author{login}}}}}}}}`;
+
+const refPath = (ref: string) => ref.split("/").map(encodeURIComponent).join("/");
+const failure = (res: Result) => res.stderr.trim() || res.stdout.trim() || `exit ${res.code}`;
 
 export const gh: Host = {
   cli: "gh",
+  defaultBranch(run, r) {
+    const args = ["repo", "view", arg(r), "--json", "defaultBranchRef"];
+    return json<{ defaultBranchRef: { name: string } }>(run("gh", args), "gh repo view")
+      .defaultBranchRef.name;
+  },
+  resolve(run, r, _number, ids) {
+    for (const id of ids) {
+      const args = ["api", "graphql", "--hostname", r.host, "-f", `query=${GH_RESOLVE}`];
+      const res = run("gh", [...args, "-f", `id=${id}`]);
+      if (res.code !== 0) throw new ExitError(`gh resolve ${id}: ${failure(res)}`);
+    }
+  },
+  merge(run, r, number, method, sha) {
+    const args = ["pr", "merge", String(number), "-R", arg(r), `--${method}`];
+    const res = run("gh", [...args, "--match-head-commit", sha]);
+    if (res.code !== 0) throw new ExitError(`gh pr merge: ${failure(res)}`, res.code === 6 ? 6 : 1);
+  },
+  deleteBranch(run, r, repo, ref) {
+    const path = `repos/${repo}/git/refs/heads/${refPath(ref)}`;
+    const res = run("gh", ["api", "--hostname", r.host, "-X", "DELETE", path]);
+    return res.code === 0 ? null : failure(res);
+  },
+  ready(run, r, number) {
+    const res = run("gh", ["pr", "ready", String(number), "-R", arg(r)]);
+    if (res.code !== 0) throw new ExitError(`gh pr ready: ${failure(res)}`);
+  },
+  create(run, r, o) {
+    const args = ["pr", "create", "--repo", arg(r), "--base", o.base, "--head", o.head];
+    const rest = ["--title", o.title, "--body-file", o.bodyFile, ...(o.draft ? ["--draft"] : [])];
+    const res = run("gh", [...args, ...rest]);
+    const url = res.stdout.trim().split("\n").pop() ?? "";
+    if (res.code !== 0 || !/^https?:\/\//.test(url)) {
+      throw new ExitError(`gh pr create: ${failure(res)}`, res.code === 4 ? 4 : 1);
+    }
+    return url;
+  },
   view(run, r, selector) {
     const args = ["pr", "view", selector, "-R", arg(r), "--json", GH_VIEW];
     const v = json<GhView>(run("gh", args), "gh pr view");
@@ -211,6 +276,7 @@ export const gh: Host = {
       headRef: v.headRefName,
       headSha: v.headRefOid,
       headRepo: v.headRepository?.nameWithOwner ?? null,
+      mergeCommit: v.mergeCommit?.oid ?? null,
       reviewDecision: lower(v.reviewDecision),
       body: v.body ?? "",
       closing: (v.closingIssuesReferences ?? []).map((i) => ({
@@ -326,6 +392,7 @@ type GtView = {
   head: string;
   head_repo: string;
   head_sha: string;
+  merge_commit_sha?: string | null;
   body: string;
 };
 type GtReviewComment = {
@@ -348,7 +415,7 @@ type GtPull = {
 };
 
 const GT_VIEW =
-  "number,title,url,state,draft,mergeable,review_decision,base,head,head_repo,head_sha,body";
+  "number,title,url,state,draft,mergeable,review_decision,base,head,head_repo,head_sha,merge_commit_sha,body";
 const GT_STATE: Record<string, Outcome> = {
   success: "pass",
   warning: "pass",
@@ -380,6 +447,45 @@ const gtBin = (r: Repo) => r.bin ?? "gt";
 
 export const gt: Host = {
   cli: "gt",
+  defaultBranch(run, r) {
+    const args = ["repo", "view", "--repo", arg(r), "--json", "default_branch"];
+    return json<{ default_branch: string }>(run(gtBin(r), args), "gt repo view").default_branch;
+  },
+  resolve(run, r, number, ids) {
+    for (const id of ids) {
+      const res = run(gtBin(r), [
+        "pr",
+        "review",
+        "resolve",
+        String(number),
+        String(id),
+        "--repo",
+        arg(r),
+      ]);
+      if (res.code !== 0) throw new ExitError(`gt pr review resolve ${id}: ${failure(res)}`);
+    }
+  },
+  merge(run, r, number, method, sha) {
+    const args = ["pr", "merge", String(number), "--repo", arg(r), "--method", method];
+    const res = run(gtBin(r), [...args, "--match-head-commit", sha, "--yes"]);
+    if (res.code !== 0) throw new ExitError(`gt pr merge: ${failure(res)}`, res.code === 6 ? 6 : 1);
+  },
+  deleteBranch(run, r, repo, ref) {
+    const path = `repos/${repo}/branches/${refPath(ref)}`;
+    const res = run(gtBin(r), ["api", "-X", "DELETE", "--host", r.base, path]);
+    return res.code === 0 ? null : failure(res);
+  },
+  ready(run, r, number) {
+    const res = run(gtBin(r), ["pr", "ready", String(number), "--repo", arg(r)]);
+    if (res.code !== 0) throw new ExitError(`gt pr ready: ${failure(res)}`);
+  },
+  create(run, r, o) {
+    const where = o.remote ? ["--remote", o.remote] : ["--repo", arg(r)];
+    const args = ["pr", "create", ...where, "--base", o.base, "--head", o.head];
+    const rest = ["--title", o.title, "--body-file", o.bodyFile, ...(o.draft ? ["--draft"] : [])];
+    const res = run(gtBin(r), [...args, ...rest, "--yes", "--json", "url"]);
+    return json<{ url: string }>(res, "gt pr create").url;
+  },
   review(run, r, number, opts) {
     const event = opts.event === "request_changes" ? "--request-changes" : "--comment";
     const inline = opts.commentsFile ? ["--comments-file", opts.commentsFile] : [];
@@ -403,6 +509,7 @@ export const gt: Host = {
       headRef: v.head,
       headSha: v.head_sha,
       headRepo: v.head_repo || null,
+      mergeCommit: v.merge_commit_sha || null,
       reviewDecision: lower(v.review_decision),
       body: v.body ?? "",
       closing: [],

@@ -22,6 +22,7 @@
 ^/\.claude/hooks/.*\.test\.ts
 ^/\.agents/hooks/.*\.test\.ts
 ^/\.agents/skills/[^/]*/scripts/.*\.test\.ts
+^/\.claude/skills/[^/]*/scripts/test-.*
 # Repo-wide dev tooling; must not leak into $HOME as global defaults
 node_modules
 __pycache__

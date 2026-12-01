@@ -1,5 +1,3 @@
-<!-- implement-pr-fixes:issues-addressed -->
-
 ## Issues addressed
 
 Fixes for the review findings, at `<sha>`. A ref links the review comment or `review-code` finding.

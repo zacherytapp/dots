@@ -11,7 +11,7 @@ Look in the repo — don't assume:
 - **Dev Hub:** `sf config get target-dev-hub --json`. None set → stop-and-ask; don't pick one.
 - **Permission sets:** which PS/PSG to assign after create.
 - **Seed data:** the load step (`sf data import tree`, a `data/` dir, a seed `.apex`) the feature needs to be exercisable.
-- **Reuse vs. fresh:** shared long-lived scratch org, or fresh per ticket? Infer from README/CONVENTIONS; if unstated, default to "reuse a confirmed scratch org, else create from the definition file" and say so. Tickets that can run in parallel need one org each, because two agents must never share an org at once.
+- **Reuse vs. fresh:** shared long-lived scratch org, or fresh per ticket? Infer from README/CONVENTIONS; if unstated, default to "reuse a confirmed scratch org, else create from the definition file" and say so.
 
 ## Write into the ticket
 
@@ -22,7 +22,7 @@ A `## Org & setup` section the implementer runs top to bottom. Cite the project'
 - **Org:** reuse a confirmed scratch org, else create fresh (this project uses per-ticket orgs).
 - **Create:** `npm run org:create -- --alias <ticket-id>`  ← wraps scratch create + permset + seed
   (raw: `sf org create scratch --definition-file config/project-scratch-def.json --alias <ticket-id> --json`)
-- **Target:** pass `--target-org <ticket-id>` on every command; never `--set-default`, since parallel agents share the default config.
+- **Target:** `--target-org <ticket-id>` on every command.
 - **Permsets:** `Discount_Access`, `Billing_Admin` — `sf org assign permset --name Discount_Access --name Billing_Admin --target-org <alias>`
 - **Seed:** `npm run data:seed`
 - **Dev Hub:** `<hub-alias>` (configured).
@@ -35,4 +35,4 @@ A `## Org & setup` section the implementer runs top to bottom. Cite the project'
 
 If the project has no scripts and no definition file, say so and treat it as a stop-and-ask gap — don't invent a standup procedure.
 
-> Raw command detail for scratch creation, permset assignment, and deploy order lives in [sf-implement/orgs-and-deploy.md](../sf-implement/orgs-and-deploy.md).
+Scratch-org creation flags are in [sf-org-manage](../sf-org-manage/SKILL.md).

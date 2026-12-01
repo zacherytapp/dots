@@ -12,7 +12,7 @@ Workflow: Matt Pocock's `to-spec` / `to-tickets` → **`review-issue`** → `imp
 
 Decide whether each work item is needed, consistent with the current project, and implementable without guessing. This is requirements and design review; PR review belongs to `review-code`. Project goals and standards supersede this skill.
 
-Apply [design-standards.md](design-standards.md) and project conventions. Recommend closing unnecessary work, but close issues or delete source files only with explicit approval.
+Apply [design-standards.md](design-standards.md) and project conventions, and recommend closing unnecessary work.
 
 ## Workflow
 
@@ -21,18 +21,15 @@ Apply [design-standards.md](design-standards.md) and project conventions. Recomm
 3. **Compare against the project.** Read the relevant architecture, ADRs, glossary, conventions, existing behavior, related issues, and in-flight work. Establish whether the request already exists or conflicts with another source of truth.
 4. **Review readiness** using the checks below.
 5. **Resolve ambiguity.** Research what code and docs can answer. If a product or domain decision remains, call the Skill tool with `grilling`, and keep unsettled choices under the spec's Further Notes rather than in ready tickets.
-6. **Prepare source-of-truth changes.** By default, give exact replacement text or a structured patch. Edit an issue or file directly only when the user asked for updates or otherwise authorized them. Keep each work item self-contained; don't leave durable decisions only in review comments.
-
-Use additional agents only when the harness supports them and the review areas are independent; otherwise review each area sequentially.
+6. **Prepare source-of-truth changes** as exact replacement text or a structured patch, keeping each work item self-contained rather than leaving durable decisions in review comments. Edit, close or delete an issue or file only when the user asked for it or authorized it.
 
 ## Readiness checks
 
-The templates live in Matt Pocock's skills: the `<spec-template>` in `~/.agents/skills/to-spec/SKILL.md`, and the `<issue-template>`, `<local-ticket-template>` and `<vertical-slice-rules>` in `~/.agents/skills/to-tickets/SKILL.md`. Read the ones the work item uses.
+Check each work item against the templates and rules it uses in Matt Pocock's skills: the `<spec-template>` in `~/.agents/skills/to-spec/SKILL.md`, and the `<issue-template>`, `<local-ticket-template>` and `<vertical-slice-rules>` in `~/.agents/skills/to-tickets/SKILL.md`. Then add:
 
-- **Spec** follows the spec template: every section present, user stories cover all actors and failure flows, decisions settled rather than assumed, glossary terms used, no volatile file paths, and testing decisions limited to the minimum behaviors at the fewest seams.
-- **Tickets** follow the ticket template and stand alone: concrete, observable acceptance criteria and a **What to build** an agent can act on without the thread.
-- **Sizing:** each ticket is a vertical slice that fits one fresh context window. Flag tickets to merge (too small, one layer only, or only tests, docs, or cleanup) and tickets to split (beyond one context window).
-- **Blocking:** every ticket states **Blocked by**; each edge is a real dependency on merged output, with its reason; there are no cycles; and at least one ticket can start now.
+- **Stand-alone tickets:** an agent can act on **What to build** and the acceptance criteria without the thread.
+- **Sizing:** flag tickets to merge (too small, one layer only, or only tests, docs or cleanup) and to split (beyond one fresh context window).
+- **Blocking:** each **Blocked by** edge is a real dependency on merged output, with no cycles, and at least one ticket can start now.
 - **Coverage:** together the tickets deliver every user story in the spec, and nothing outside it.
 
 ## Output

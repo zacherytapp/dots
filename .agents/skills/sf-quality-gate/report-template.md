@@ -34,7 +34,7 @@ Reviewed `<sha>` against `<base>` | org: `<alias>` or `none`
 
 ### Execution order
 
-<Phase 4 inventory per object with changed automation. Omit this section if no automation changed.>
+<Phase 4 inventory, or omit when no automation changed.>
 
 ### Deployment order
 

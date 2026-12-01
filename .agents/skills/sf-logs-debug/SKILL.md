@@ -2,7 +2,7 @@
 name: sf-logs-debug
 description: Diagnoses Salesforce Apex debug logs from concrete execution evidence. Use when a debug log, governor limit, Apex stack trace, slow SOQL, CPU pressure, or heap pressure needs root-cause analysis. Not for running tests or implementing fixes.
 metadata:
-  version: "3.0"
+  version: "4.0"
   cliTools:
     - tool: ["sf"]
       semver: ">=2.0.0"
@@ -10,34 +10,32 @@ metadata:
 
 # Diagnose Salesforce Apex Logs
 
-This is an evidence-only diagnostic workflow. Explain remediation direction, but do not generate or apply code fixes. Hand implementation to `sf-implement` and test execution to the caller's testing workflow.
+Diagnose from evidence and explain the remediation direction; implementation belongs to [sf-implement](../sf-implement/SKILL.md) and test runs to the caller.
 
 ## Gather
 
-Confirm the target org as in [sf-rules.md](../sf-implement/sf-rules.md#org-confirmation); on production or a Dev Hub, only read. Identify the failing transaction or user flow, time window, relevant user/record/request ID, and whether the supplied log is complete. Never change trace flags or delete logs without explicit authorization.
+Confirm the target org as in [sf-rules.md](../sf-implement/sf-rules.md#org-confirmation); on production or a Dev Hub, only read. Identify the failing transaction or user flow, time window, and the relevant user, record or request ID. Change trace flags or delete logs only with explicit authorization: `TraceFlag`, `DebugLevel` and `ApexLog` are Tooling API objects, so every `sf data` command on them needs `--use-tooling-api`.
 
-## Workflow
+## Digest the log
 
-1. **Retrieve** a specific log with the commands in [cli-commands.md](references/cli-commands.md).
-2. **Establish context:** entry point, transaction type, user, operation, status, and whether the log reached a normal end or was truncated.
-3. **Read failures:** trace `EXCEPTION_THROWN` and `FATAL_ERROR` through stack and code-unit context.
-4. **Read limits:** use `LIMIT_USAGE` and cumulative sections; distinguish synchronous from asynchronous limits.
-5. **Trace expensive work:** correlate SOQL, DML, method, heap, workflow, Flow, and callout events with source lines and execution context.
-6. **Classify:** Critical for runtime failure or hard-limit/corruption risk; Warning for evidence-backed near-limit or slow paths; Info for lower-risk observations.
-7. **Report:** what, where, why, evidence, severity, remediation direction, and how a caller can verify after implementing a fix.
+```bash
+node ~/.agents/skills/sf-logs-debug/scripts/log-digest.ts --log-id <07L-id> --target-org <alias>   # or --number N, or --file <path>
+```
+
+It saves the log under `.tmp/logs` and prints its completeness and entry point, each `EXCEPTION_THROWN` and `FATAL_ERROR` with its stack and context, the last `CUMULATIVE_LIMIT_USAGE` as used/limit/percent, and SOQL, DML and callout counts by source line. Then read the log around each lead.
+
+## Diagnose
+
+1. **Failures:** walk the full user-code and automation path behind each exception; the line in a stack trace can be a downstream symptom.
+2. **Limits:** read usage against the sync or async [governor limits](../sf-implement/sf-rules.md#governor-limits) of the transaction type. A limit snapshot includes work done before the visible code path, so attribute cost only where surrounding events support it.
+3. **Expensive work:** correlate SOQL, DML, method, heap, Flow, workflow and callout events with source lines. A count repeated at one line is a lead, not proof of a loop: establish the repeated execution path. Apex logs emit no `LOOP_*` or `ITERATION_*` events. Selectivity needs the query plan, not a row count: `sf api request rest '/services/data/vXX.X/query/?explain=<url-encoded-soql>' --target-org <alias>`.
+4. **Classify:** Critical for runtime failure or hard-limit or corruption risk; Warning for evidence-backed near-limit or slow paths; Info otherwise.
 
 ## Evidence rules
 
-- Cite exact log events and relevant surrounding context for every finding.
-- Repeated SOQL or DML events alone do not prove a loop. Establish the repeated execution path and source location.
-- Apex logs do not emit `LOOP_BEGIN`, `LOOP_END`, `ITERATION_BEGIN`, or `ITERATION_END` events.
-- Apex debug logs can be up to 20 MB. If a log is truncated, lower noisy categories and recapture the smallest useful transaction.
-- Read limits against the sync or async column of the [governor limits](../sf-implement/sf-rules.md#governor-limits) that match the transaction type.
-- A zero-row single-record SOQL assignment throws `QueryException`; it is not a null pointer, and safe navigation does not prevent the query exception.
-- Confirm version-sensitive limits, event semantics, and retention against current official Salesforce documentation rather than memory.
+- Cite exact log events and their context for every finding, and separate proven causes from hypotheses that need another capture.
+- Missing end events mean truncation or abrupt termination; never fabricate the omitted path. Logs cap at 20 MB, so lower noisy categories and recapture the smallest useful transaction.
+- A zero-row single-record SOQL assignment throws `QueryException`, which safe navigation does not prevent; a later null dereference is a separate diagnosis.
+- Confirm version-sensitive limits, event semantics and retention against official documentation through [sf-docs](../sf-docs/SKILL.md).
 
-## References
-
-- [cli-commands.md](references/cli-commands.md) — retrieval and authorized Tooling API operations
-- [debug-log-reference.md](references/debug-log-reference.md) — verified event families and analysis cautions
-- [log-analysis-tools.md](references/log-analysis-tools.md) — CLI and visual inspection workflows
+Report what, where, why, evidence, severity, remediation direction, and how the caller can verify a fix.

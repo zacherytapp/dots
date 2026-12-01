@@ -1,58 +1,15 @@
-# Running Tests
+# Running tests
 
-Full Apex regression runs are the most expensive step in Salesforce development — many minutes each, against a daily async quota. **Iterate with the narrowest selector; reserve the full suite for one final gate.** Everything below runs through the `sf` CLI.
-
-## Apex — from narrowest to widest
+Full Apex runs take minutes each against a daily async quota: iterate with the narrowest selector and keep `RunLocalTests` for the one final gate.
 
 ```bash
-sf apex run test --tests AccountService.testCreate --target-org <alias> --json   # one method (fastest)
-sf apex run test --tests AccountService.testCreate --tests AccountService.testUpdate --target-org <alias>   # repeat for a set
-sf apex run test --class-names AccountServiceTest --target-org <alias>            # one class
-sf apex run test --suite-names RegressionSuite --target-org <alias>              # a suite
-sf apex run test --test-level RunLocalTests --target-org <alias>                 # FINAL gate only
+sf apex run test --tests AccountService.testCreate --target-org <alias> --wait 10 --json   # one method; repeat --tests for a set
+sf apex run test --class-names AccountServiceTest --target-org <alias> --wait 10 --json   # one class
+sf apex run test --suite-names RegressionSuite --target-org <alias> --wait 10 --json      # a suite
 ```
 
-- `--concise` shows only failures while iterating; `--result-format human|json|junit|tap` (junit for CI, json to read a field).
-- Apex test execution is asynchronous by default. `sf apex run test` has no `--async` flag. Use `--wait <minutes>` when the command should wait for results; otherwise capture the returned `707…` run ID and poll with `sf apex get test --test-run-id 707… --target-org <alias> --json`.
+- Runs are asynchronous and there is no `--async` flag: pass `--wait <minutes>`, or keep the `707…` run ID and poll `sf apex get test --test-run-id <id> --target-org <alias> --json`. `--concise` shows only failures.
+- Coverage comes out of a run you already spend: add `--code-coverage --output-dir ./test-results`. Org-wide coverage is `result.summary.orgWideCoverage` (a `"NN%"` string); per class, `result.coverage.coverage[]` (`numLinesCovered`, `numLinesUncovered`, `uncoveredLines`). `sf apex` has no `--coverage-formatters`, `--results-dir` or `total.lines.pct`; those are Jest's.
+- Fix loop, at most three attempts: read the failure, open the test and the class under test, fix the root cause, rerun only the failing `--tests` selector.
 
-### Coverage — out of a run you already spend
-
-Add `--code-coverage --output-dir ./test-results` to any run; no separate coverage run is ever needed.
-
-```bash
-sf apex run test --test-level RunLocalTests --code-coverage --output-dir ./test-results --target-org <alias> --json
-```
-
-- Org-wide percentage is in the JSON at `result.summary.orgWideCoverage` (a `"NN%"` string). Per-class detail is `result.coverage.coverage[]` (`numLinesCovered`, `numLinesUncovered`, `uncoveredLines`). `--detailed-coverage` adds per-line data.
-- `--output-dir` writes the results JSON plus a `*-codecoverage.json`. Read the field from `--json`; don't hand-parse the file.
-- Note: `sf apex` has **no** `--coverage-formatters`/`--results-dir` and no `total.lines.pct` — that's the Jest/nyc shape, not Apex.
-- The coverage bar is in [sf-rules.md](sf-rules.md#tests).
-
-## Assertions
-
-New and changed assertions use the `Assert` class; the legacy-to-`Assert` mapping is in [sf-rules.md](sf-rules.md#tests). Failures still surface as `System.AssertException`.
-
-## The fix loop (max 3 attempts)
-
-Run → read the failure (type + location) → open the test **and** the class under test → root-cause → fix → re-run only the failing `--tests` selector → stop on green or after 3 attempts. Widen to `RunLocalTests` only to confirm once the fix is stable.
-
-Failure signal → likely cause:
-
-| Exception                | Usual root cause                         |
-| ------------------------ | ---------------------------------------- |
-| `System.AssertException` | wrong expected value or logic            |
-| `NullPointerException`   | missing null guard or unseeded test data |
-| `DmlException`           | validation rule or required field        |
-| `LimitException`         | not bulkified — query/DML in a loop      |
-| `QueryException`         | test data the query expects isn't there  |
-| `TypeException`          | cast / format mismatch                   |
-
-## Jest (LWC / Aura) — cheap, unrationed
-
-```bash
-npm run test:unit                          # whole suite
-npm run test:unit -- path/to/file.test.js  # one file
-npm run test:unit -- -t "renders header"   # one test by name
-```
-
-Write Jest tests only for the component behavior a ticket's acceptance criteria cover. Jest, linting, and static analysis are cheap — lean on them so the expensive Apex runs stay rare.
+Jest is cheap and unrationed: `npm run test:unit -- <file>` or `-- -t "<name>"`. Write Jest tests only for the component behavior the acceptance criteria cover.

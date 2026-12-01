@@ -18,7 +18,16 @@ Only when the related issue lists acceptance criteria or deliverables; otherwise
    ```
 
 2. Apply every section of the checklist to the changed files and the callers, automation and metadata they run with. Scan output and checklist items are leads: a finding is recorded only after its execution context is traced and cited as `path:line`.
-3. Grade each finding with the table. A finding that fits no row takes the severity its concrete impact earns under the definitions in [SKILL.md](SKILL.md#severity).
+3. Grade each finding with the table below; one that fits no row takes the severity its concrete impact earns.
+
+### Severity
+
+| Severity     | Definition                                                                                                           | Blocks deploy |
+| ------------ | -------------------------------------------------------------------------------------------------------------------- | ------------- |
+| **CRITICAL** | Fails at production scale or exposes data: a limit hit in bulk, a security hole at a user boundary, recursion        | **YES**       |
+| **HIGH**     | Breaks under realistic conditions or leaves a risk unproven: swallowed failures, untested criteria, config in code   | **YES**       |
+| **MEDIUM**   | Raises maintenance cost or leaves a minor risk: missing negative test, reinvented capability, business value in code | No            |
+| **LOW**      | Style inconsistency, naming deviation, test bloat, improvement opportunity                                           | No            |
 
 | Finding (traced)                                                                                  | Severity |
 | ------------------------------------------------------------------------------------------------- | -------- |
@@ -27,7 +36,7 @@ Only when the related issue lists acceptance criteria or deliverables; otherwise
 | Dynamic SOQL built from unbound, unallowlisted input; `innerHTML` with untrusted data             | CRITICAL |
 | Credential or token in source                                                                     | CRITICAL |
 | Automation re-entry that the traced order of execution makes recursive                            | CRITICAL |
-| Changed or added `System.assert*` (sf-rules Tests)                                                | HIGH     |
+| A blocker under the [Tests rules](../sf-implement/sf-rules.md#tests)                              | HIGH     |
 | An acceptance criterion or introduced risk with no test that proves it                            | HIGH     |
 | Callout path without `Test.setMock`; `SeeAllData=true` without a stated platform reason           | HIGH     |
 | Swallowed partial failure: an unhandled `SaveResult`, publish result or async failure             | HIGH     |

@@ -11,7 +11,7 @@ metadata:
 
 # Manage Salesforce Orgs
 
-Run these operations directly rather than generating scripts for the user. Use the `sf` CLI; request `--json` when the command supports it and structured output is useful. Streaming or browser-opening commands need not use JSON.
+Run these operations directly with the `sf` CLI rather than generating scripts for the user.
 
 ## Create a scratch org
 
@@ -25,6 +25,8 @@ Run these operations directly rather than generating scripts for the user. Use t
 | none of the above                    | see below                                                          |
 
 With no signal, look for a definition file — `ls config/project-scratch-def.json config/scratch-def.json 2>/dev/null | head -1`. Use it if found, otherwise fall back to `--edition developer`. Partner editions need a Partner Business Org as the Dev Hub.
+
+A definition file needs `orgName`, and `edition` unless it sets `snapshot` or `sourceOrg`. Feature and setting names must be exact: a misspelled one is silently ignored or fails creation. `settings` keys are Metadata API `*Settings` types (`securitySettings`, `lightningExperienceSettings`).
 
 **2. Confirm a Dev Hub** with `sf config get target-dev-hub --json`. If none is set, stop and ask the user which Dev Hub to use, and advise `sf org login web --set-default-dev-hub`.
 
@@ -44,7 +46,7 @@ Errors: "Snapshot not found" → list them with `sf org list snapshot --target-d
 
 ## Create a snapshot
 
-Needs an active scratch org as the source (ID or alias) and a snapshot name unique in the Dev Hub. Use the Dev Hub the user names, else the default from `sf config get target-dev-hub --json`. Put a git tag or commit SHA in the description so the snapshot's contents can be traced.
+Needs an active scratch org as the source (ID or alias) and a snapshot name unique in the Dev Hub. Use the Dev Hub the user names, else the default. Put a git tag or commit SHA in the description so the snapshot's contents can be traced.
 
 ```bash
 sf org create snapshot --source-org <orgId-or-alias> --name <SnapshotName> \
@@ -57,24 +59,6 @@ Errors: `NOT_FOUND` → the Dev Hub doesn't have the snapshot feature enabled. "
 
 ## Open an org
 
-| Goal                    | Command                                   |
-| ----------------------- | ----------------------------------------- |
-| Default org             | `sf org open --json`                      |
-| Specific org            | `sf org open --target-org <alias> --json` |
-| Specific browser        | `sf org open --browser chrome --json`     |
-| Incognito               | `sf org open --private --json`            |
-| Navigate to a path      | `sf org open --path '<path>' --json`      |
-| URL only, don't open    | `sf org open --url-only --json`           |
-| Open supported metadata | `sf org open --source-file <path> --json` |
+`sf org open --target-org <alias> --json` takes `--path <lightning-path>`, `--url-only`, or `--source-file <path>`, which opens ApexPage, FlexiPage, Flow and Agent metadata in their builders once deployed; other metadata opens through its setup path. A 404 points at the route, the metadata's identity, a missing feature license, or the user's permissions; check them in that order.
 
-`--source-file` opens ApexPage, FlexiPage, Flow and Agent metadata in their builders once deployed; `--path` and `--source-file` are mutually exclusive. Setup paths are in [opening-org.md](references/opening-org.md).
-
-Errors: "no target org" → specify `--target-org <alias>` or, only when the user wants a default change, run `sf config set target-org <alias>`. Auth error → `sf org login web --alias <alias>`.
-
-## References
-
-| File                                                                | Read when                                                              |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| [definition_file_options.md](references/definition_file_options.md) | Configuring org features, settings, or advanced definition file fields |
-| [edition_types.md](references/edition_types.md)                     | Choosing between editions or explaining the differences                |
-| [opening-org.md](references/opening-org.md)                         | Opening a setup page, list view, or other Lightning path               |
+Errors: "no target org" → pass `--target-org <alias>`; run `sf config set target-org <alias>` only when the user wants the default changed. Auth error → `sf org login web --alias <alias>`.

@@ -44,15 +44,7 @@ Propose exact replacement text by default, and edit only when the user asked for
 - **GitHub:** `gh issue view <n> --comments`, then `gh issue edit <n> --body-file <file>`.
 - **Forgejo/Gitea:** `gt issue view <n> --comments`, then `gt issue edit <n> --body-file <file>`.
 
-Preserve the title, labels, and still-true original content. Fold each comment's durable content (decisions, constraints, links, corrections) into the relevant section rather than dumping it, then add a trailer:
-
-```md
----
-
-_Consolidated from N prior comments during review._
-```
-
-Don't delete comment history; add one brief comment noting the body now supersedes the thread. Deleting someone else's comment is a stop-and-ask.
+Preserve the title, labels and still-true content, fold each comment's durable decisions, constraints and corrections into the relevant section, and end with `_Consolidated from N prior comments during review._`. Keep the comment history: add one comment saying the body now supersedes the thread, and ask before deleting anyone else's comment.
 
 ## The self-contained test
 

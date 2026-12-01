@@ -20,15 +20,7 @@ Dependent metadata deploys in this order, or references fail: **objects and fiel
 
 Per transaction; confirm edge cases with [sf-docs](../sf-docs/SKILL.md) before asserting one.
 
-| Limit                  | Synchronous | Asynchronous |
-| ---------------------- | ----------- | ------------ |
-| SOQL queries           | 100         | 200          |
-| Rows retrieved by SOQL | 50,000      | 50,000       |
-| DML statements         | 150         | 150          |
-| Rows processed by DML  | 10,000      | 10,000       |
-| CPU time               | 10,000 ms   | 60,000 ms    |
-| Heap size              | 6 MB        | 12 MB        |
-| Callouts               | 100         | 100          |
+Synchronous and asynchronous transactions differ in SOQL queries (100 / 200), CPU time (10,000 / 60,000 ms) and heap (6 / 12 MB). Both allow 50,000 SOQL rows, 150 DML statements, 10,000 DML rows and 100 callouts.
 
 A finding names the limit this change pressures and where, with the cardinality that crosses it: a trigger receives up to 200 records per chunk.
 
@@ -42,16 +34,7 @@ Entry-point classes declare their sharing (`with sharing`, `inherited sharing`, 
 
 ## Tests
 
-- **Assertions:** use the `System.Assert` class for every new or changed assertion, expected value first, with a message. Leave assertions in untouched tests as they are. A changed or added `System.assert`, `System.assertEquals` or `System.assertNotEquals` is a review blocker.
-
-  | Legacy                                  | `Assert`                                                            |
-  | --------------------------------------- | ------------------------------------------------------------------- |
-  | `System.assert(cond, msg)`              | `Assert.isTrue(cond, msg)` / `Assert.isFalse(cond, msg)`            |
-  | `System.assertEquals(expected, actual)` | `Assert.areEqual(expected, actual, msg)`                            |
-  | `System.assertNotEquals(other, actual)` | `Assert.areNotEqual(other, actual, msg)`                            |
-  | `assertEquals(null, x)`                 | `Assert.isNull(x, msg)` / `Assert.isNotNull(x, msg)`                |
-  | none                                    | `Assert.isInstanceOfType(obj, Type.class, msg)`, `Assert.fail(msg)` |
-
+- **Assertions:** use the `System.Assert` class for every new or changed assertion, expected value first, with a message, mapping each legacy call to its specific method (`isTrue`/`isFalse`, `areEqual`, `areNotEqual`, `isNull`/`isNotNull`, `isInstanceOfType`, `fail`). Leave assertions in untouched tests as they are. A changed or added `System.assert`, `System.assertEquals` or `System.assertNotEquals` is a review blocker.
 - **Isolation:** tests create their own data (`@TestSetup` for shared rows) and run with `SeeAllData=false`, the default; a platform-only dependency that forces `true` states its reason. Every callout path is mocked with `Test.setMock` and an `HttpCalloutMock`, since CI has no network.
 - **Risk-driven cases,** each only when the change introduces the risk: a bulk test at the cardinality that crosses the limit at risk; `System.runAs` with a restricted user when sharing, CRUD or FLS changes; a negative test when failure handling changes; async work asserted after `Test.stopTest()`.
 - **Coverage:** each changed class meets the repository's bar, 75% at minimum (the production deploy floor), through behavior tests. Coverage past the bar is not a goal; tests that only raise it are bloat.

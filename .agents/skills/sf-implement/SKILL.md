@@ -6,18 +6,11 @@ disable-model-invocation: true
 
 # Implement Salesforce Work
 
-Extend Matt Pocock's `implement-spec`: read `~/.agents/skills/implement-spec/SKILL.md` first and keep its integration branch, ticket graph, implementer subagents and finish, then apply this skill. For a single ticket, read `~/.agents/skills/implement/SKILL.md` instead. Read [boundaries.md](boundaries.md) before acting. The platform rules every ticket follows are in [sf-rules.md](sf-rules.md); command detail lives in:
-
-- [orgs-and-deploy.md](orgs-and-deploy.md)
-- [testing.md](testing.md)
-- [static-analysis.md](static-analysis.md)
-- [logs-and-data.md](logs-and-data.md)
-
-Use the `sf` CLI, pass `--target-org <alias>` on every org command, and request JSON when structured output is useful.
+Extend Matt Pocock's `implement-spec`: read `~/.agents/skills/implement-spec/SKILL.md` first and keep its integration branch, ticket graph, implementer subagents and finish, then apply this skill. For a single ticket, read `~/.agents/skills/implement/SKILL.md` instead. Read [boundaries.md](boundaries.md) before acting. The platform rules every ticket follows are in [sf-rules.md](sf-rules.md); test commands are in [testing.md](testing.md) and Code Analyzer in [static-analysis.md](static-analysis.md).
 
 ## 1. Confirm the org
 
-Before the first ticket, confirm the target as in [sf-rules.md](sf-rules.md#org-confirmation) and state its alias, username, and type. Develop and deploy only in a confirmed scratch org or sandbox; `org-context.ts` exit 3 (production or the Dev Hub) is a stop. If no allowed org exists, follow [sf-org-manage](../sf-org-manage/SKILL.md) after confirming the Dev Hub. Assign only required permission sets.
+Before the first ticket, confirm the target as in [sf-rules.md](sf-rules.md#org-confirmation) and state its alias, username, and type; an `SF_TARGET_ORG` environment variable overrides the project config. Develop and deploy only in a confirmed scratch org or sandbox; `org-context.ts` exit 3 (production or the Dev Hub) is a stop. If no allowed org exists, follow [sf-org-manage](../sf-org-manage/SKILL.md) after confirming the Dev Hub. Assign only required permission sets.
 
 ## 2. Reconcile inside the worktree
 
@@ -29,18 +22,21 @@ An org is shared state: two agents must never deploy to or run tests in the same
 
 - When tickets run in parallel, give each implementer subagent its own confirmed scratch org and pass the alias in its pointers. Scratch orgs count against Dev Hub allocations, so confirm the number with the user before creating them.
 - With only one org (any sandbox, or a single scratch org), work the frontier sequentially.
-- Never change the default `target-org` or `target-dev-hub` config while other agents are working.
 - Run the final gate on the integration branch against the primary confirmed org.
 
 ## 4. Implement each ticket
 
-Follow project conventions, ADRs, Code Analyzer configuration, [code-conventions.md](code-conventions.md), and the glossary. Design deep modules (call the Skill tool with `codebase-design`) with [testable interfaces](interface-design.md). Deploy dependencies in the [deploy order](sf-rules.md#deploy-order).
+Follow project conventions, ADRs, Code Analyzer configuration, [code-conventions.md](code-conventions.md), and the glossary. Design deep modules (call the Skill tool with `codebase-design`), passing callout and gateway dependencies in so tests can stub them with `Test.createStub`. Deploy dependencies in the [deploy order](sf-rules.md#deploy-order), scoped with `--source-dir`, `--metadata` or `--manifest`.
 
-Iterate with focused Apex tests, Jest, lint, and Code Analyzer ([testing.md](testing.md)). Never run `RunLocalTests` per ticket.
+Iterate with focused Apex tests, Jest, lint, and Code Analyzer. Never run `RunLocalTests` per ticket. Before each ticket commit, list the platform risks on its uncommitted lines and fix or justify each hit:
 
-## 5. Tests
+```bash
+node ~/.agents/skills/sf-review-code/scripts/scan.ts HEAD
+```
 
-Build each ticket test-first with the `tdd` skill, as `implement-spec` requires, meeting the [Tests rules](sf-rules.md#tests): `Assert` class, isolated data and mocked callouts, risk-driven bulk, permission and negative cases, and the coverage bar through behavior tests. Delete seeded data when done.
+## 5. Tests and data
+
+Build each ticket test-first with `tdd`, meeting [sf-rules Tests](sf-rules.md#tests). Seed only recognizable synthetic data (never real PII), preferring the project's seed scripts; track created IDs and delete them, children before parents, when done. Debug logs go through [sf-logs-debug](../sf-logs-debug/SKILL.md).
 
 ## 6. Final gate and deploy
 

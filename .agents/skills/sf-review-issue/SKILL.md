@@ -14,7 +14,6 @@ This skill only _reads_ the org. Deploying, running tests, assigning permissions
 
 - Confirm the org as in [sf-rules.md](../sf-implement/sf-rules.md#org-confirmation) before the first query. On production or the Dev Hub, keep queries read-only, scoped and small.
 - Discover with `sf ... --json`, `sf sobject describe`, Tooling API SOQL, and Read/Grep. Never write throwaway Python/Node or `find`/`locate` to hunt metadata.
-- Pass `--target-org <alias>` on every org command and read fields from `--json`.
 - Confirm unfamiliar Apex, LWC, or metadata behavior by following [sf-docs](../sf-docs/SKILL.md) before writing it in. Never rely on memory.
 
 References:
@@ -35,12 +34,7 @@ References:
 
 ## Design bar
 
-Apply the generic design bar plus these Salesforce checks:
-
-- Prefer existing repository and Salesforce platform capabilities over new frameworks or wrappers.
-- Trace Apex, Flow, triggers, invocables, and downstream automation as one transaction surface.
-- Require typed boundaries and bulk entry paths rather than scalar-only APIs or untyped maps.
-- Tests prove the acceptance criteria and the risks the change introduces (bulk, permission, partial failure, recursion, async) only where they apply. Coverage alone is insufficient; coverage beyond the bar is not a goal.
+Apply the generic [design standards](../review-issue/design-standards.md) and the Salesforce [checklist](../sf-review-code/checklist.md) to the plan: platform and repository capabilities before new frameworks, Apex, Flow and automation traced as one transaction, typed bulk entry paths, and tests only for the risks the change introduces.
 
 ## Stop and ask
 
