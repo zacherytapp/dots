@@ -22,6 +22,8 @@ Merge the selected PR autonomously. Never create a PR, bypass repository protect
 2. Confirm `base.isDefault` is true and `head.ref` is not the default branch.
 3. Inspect `git status --short` and `git worktree list --porcelain`.
 
+Before deleting any local branch or worktree later, apply the containment check in [project-cleanup](../project-cleanup/SKILL.md) step 7 and skip a worktree holding a fresh `.claude-session` claim.
+
 ## Validate and merge
 
 Merge only a PR that is **merge-ready as defined in [babysit-pr](../babysit-pr/SKILL.md), at `HEAD_SHA`**, with its review requirements met. When it is not, hand it to `babysit-pr`, then reload the context and record the new `HEAD_SHA`.

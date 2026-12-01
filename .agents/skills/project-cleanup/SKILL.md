@@ -38,7 +38,7 @@ You orient, inventory, test base, plan, delete and report; the subagents only re
    - **Keep and report:** `unlanded`, `failed`, and `not landed` branches, anything in use, and tracked files.
 7. **Clean.** Rerun the inventory first and drop any row whose tip, dirty count, or in-use flag changed. Then, in order:
    - Worktrees: `git worktree remove <path>`, using `--force` only after the user accepted losing the changes. Finish with `git worktree prune`.
-   - Local branches: `git branch -D <name>` (squash and rebase landings fail `-d`).
+   - Local branches: `git branch -D <name>` (squash and rebase landings fail `-d`) after the **containment check**: `git merge-base --is-ancestor <tip> <base>` succeeds, `git cherry <base> <tip>` has no `+`, or `mergedPr` merged this tip. Else show `git log --oneline <base>..<tip>` and keep it unless the user accepts the loss. Keep worktrees with a `.claude-session` claim under 2h old.
    - Remote branches: `git push --force-with-lease=refs/heads/<name>:<sha> <remote> :refs/heads/<name>`, using only the inventory's remote. If the push is rejected, report why and leave the branch. Never force past branch protection.
    - Temp: delete only approved paths. Drop stashes with `git stash drop` from the highest index down, so the remaining indexes don't shift.
    - Remove the verification worktree last.

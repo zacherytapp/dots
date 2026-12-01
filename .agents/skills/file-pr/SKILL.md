@@ -11,6 +11,8 @@ description: Creates clear pull requests on GitHub and Forgejo/Gitea. Use when t
 - Resolve the **base remote** (the repository the PR targets) and its default branch with `node ~/.agents/skills/pr-host/scripts/pr.ts base` ([pr-host](../pr-host/SKILL.md)), unless the user names another base. The **head remote** is one you can push to; the two differ on a fork. Fetch the base remote, then inspect `<base-remote>/<base>..HEAD`.
 - Confirm the diff holds only the intended work. Rebase or merge the current base by project convention, asking before rewriting shared history, and squash fixup commits.
 
+When this step creates a worktree or branch, follow [worktrees](../../../.claude/rules/worktrees.md): `--no-track`, then `git push -u origin <branch>`.
+
 ## 2. Write the title
 
 Use the repository's format, else the [Conventional Commits fallback](../review-and-commit/SKILL.md#conventional-commits-fallback), with the text after the prefix naming the outcome a reader cares about in plain words.

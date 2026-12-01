@@ -16,12 +16,24 @@ Build the **worklist**: every unresolved review thread and requested change, inc
 
 ## 2. Implement with implement-spec
 
+Before the first fix:
+
+- **Freshness.** With `BASE_REMOTE` and `BASE` from `context`'s `base.remote` and `base.ref`, `git fetch "$BASE_REMOTE" "$BASE"`, then `git diff --name-only "$(git merge-base HEAD FETCH_HEAD)" FETCH_HEAD` against the project's steering and check files: the stale-branch list in its `CODING_STANDARDS.md` if it has one, else `CODING_STANDARDS.md`, `CONVENTIONS.md`, `GLOSSARY.md`, lint configs, allow lists and checker packages. When any changed on the base, `git merge FETCH_HEAD` (resolving conflicts as [babysit-pr](../babysit-pr/SKILL.md) step 4 does) and rerun the local lint first, so the checks you run match the rules the reviewer applies.
+- **Handoff.** Write the worklist, and each ticket's text, to the project's `.tmp/` once and give implementers those paths instead of the PR URL or the worklist inline. Create any extra worktree and claim worktrees as [worktrees](../../../.claude/rules/worktrees.md) says.
+
 Read `~/.agents/skills/implement-spec/SKILL.md` and follow it, with the PR standing in for the spec:
 
 - **Tickets** are the worklist items. Group items that touch the same files into one ticket so parallel implementers don't conflict.
 - **Integration branch** is the PR head branch in its existing worktree. Skip creating a branch or draft PR (its step 3) and resolving tickets (step 8); no issue tracker setup is needed.
 - **Code review** (its step 7): read `~/.agents/skills/code-review/SKILL.md` and use the PR head SHA you started from as the fixed point so it reviews only the fixes.
 - **Salesforce:** implementers follow [sf-implement](../sf-implement/SKILL.md) in the PR's existing scratch org or sandbox, one at a time since they share the org. Keep the default target org as it is. If the org can't be identified or reached, stop and ask.
+
+Per ticket:
+
+- **Sibling sweep.** Before marking an item fixed, grep the repo for every other site of the same shape (other adapters, plugins, routes, tests, docs) and fix them in the same change, or list each one you left with the reason. A change that extracts a helper converts every call site of the old shape.
+- **Spec fixes** come with a test written from the spec sentence, using the spec's default values.
+- **Allow lists.** Adding an entry to a lint or glossary allow list needs the maintainer's approval: ask, naming the file and the one string it exempts, and fix the code instead when they decline.
+- **Deferred nits** go in the report with a reason each.
 
 Done when every ticket is merged into the PR branch, the `code-review` findings from implement-spec are fixed, and the repo's local checks pass (for Salesforce, also a dry-run deploy to the PR's org).
 
@@ -33,7 +45,7 @@ For each name in `failing`, read its logs (`gh run view <run-id> --log-failed`, 
 
 ## 4. Report back
 
-Write the comment from [issues-addressed-template.md](issues-addressed-template.md), one row per worklist item plus deferred items with reasons, and post it so reruns update it in place:
+Write the comment from [issues-addressed-template.md](issues-addressed-template.md), one row per worklist item plus every deferred nit with its reason and every sibling site left unfixed, and post it so reruns update it in place:
 
 ```bash
 node ~/.agents/skills/pr-host/scripts/pr.ts comment "$PR" \

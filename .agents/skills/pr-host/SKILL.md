@@ -22,6 +22,8 @@ node "$PR_TS" merge [PR] --method squash|merge|rebase --sha <sha> [--delete-bran
 
 `PR` is a number, URL or head branch; without one, the current branch's PR. All take `--remote <name>` for the remote that hosts the PR (default `upstream`, else `origin`, else the only remote). Exit codes: 1 failure, 2 usage, 4 no login for the host, 6 the head is not `--sha`, 8 checks still pending.
 
+`scripts/worklist.ts [PR] [--review-body <file>]` prints a line per open thread, failing check and review finding (`<severity> <id> <path>:<line> <author> <excerpt>`) for subagents.
+
 ## Picking the PR
 
 Take the PR the user named, else the one this session is working on, else the current branch's. When several are candidates, ask; never pick the first of a list.

@@ -23,6 +23,8 @@ On the first round, fetch the base (`git fetch "$BASE_REMOTE" "$BASE"`), then re
 
 ## 3. Fix
 
+Pass the worklist to implement-pr-fixes as a file in `.tmp/` (`node ~/.agents/skills/pr-host/scripts/worklist.ts "$PR" > .tmp/worklist.txt`) rather than pasting it into each subagent prompt.
+
 The worklist is the review's blockers, actionable in-scope human feedback, every entry in `unresolvedThreads`, and every name in `checks.failing`. Hand it to [implement-pr-fixes](../implement-pr-fixes/SKILL.md), which fixes it in the existing branch and environment, reviews its own fixes, gets CI green, and posts the issues-addressed comment. Leave subjective nits and out-of-scope suggestions for the user.
 
 Resolve each inline thread the fixes addressed with `pr.ts resolve <id>... --pr "$PR"`, and report feedback that can't be resolved automatically.
