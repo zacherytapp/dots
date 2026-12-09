@@ -5,6 +5,7 @@
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
     "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
+    "GOMAXPROCS": "4",
     "VITEST_MAX_WORKERS": "4"
   },
   "includeCoAuthoredBy": false,
