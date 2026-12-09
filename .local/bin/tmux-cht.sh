@@ -12,7 +12,7 @@ selected=$(printf '%s\n%s\n' "${languages// /$'\n'}" "${commands// /$'\n'}" | fz
 read -rp "Enter Query: " query
 query="${query// /+}"
 
-if printf '%s\n' "$languages" | grep -qw -- "$selected"; then
+if grep -qw -- "$selected" <<<"$languages"; then
     url="cht.sh/$selected/$query"
 else
     url="cht.sh/$selected~$query"
