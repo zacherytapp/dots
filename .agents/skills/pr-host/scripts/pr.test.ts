@@ -442,6 +442,80 @@ test("resolve takes thread ids positionally and the PR from --pr or the current 
   );
 });
 
+test("reviews writes each review with text in full and skips empty ones", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-reviews-"));
+  const long = "x".repeat(500);
+  const gtc = fake(
+    gtRules([
+      [
+        "gt pr review comments 7",
+        out([
+          { id: 31, review_id: 5, path: "a.ts", line: 3, resolver: "", author: "rev", body: long },
+          { id: 32, review_id: 5, path: "b.ts", line: 0, old_line: 8, resolver: "me", body: "Old" },
+        ]),
+      ],
+      [
+        "gt pr review list 7",
+        out([
+          { id: 5, author: "rev", state: "REQUEST_CHANGES", commit: "abc", url: "u5", body: "Top" },
+          { id: 6, author: "rev", state: "REQUEST_REVIEW", commit: "", url: null, body: "" },
+        ]),
+      ],
+    ]),
+  );
+  const listed = JSON.parse(main(["reviews", "7", "--out", dir], gtc.run).stdout);
+  assert.deepEqual(listed, [
+    {
+      id: 5,
+      author: "rev",
+      state: "request_changes",
+      submittedAt: null,
+      commit: "abc",
+      url: "u5",
+      comments: 2,
+      file: path.join(dir, "review-5.md"),
+    },
+  ]);
+  const text = fs.readFileSync(listed[0].file, "utf8");
+  assert.match(text, /^# Review 5: request_changes by rev\n\nat abc, u5\n\nTop\n/);
+  assert.ok(text.includes(`### a.ts:3 (comment 31)\n\n${long}\n`));
+  assert.ok(text.includes("### b.ts:8 (comment 32, resolved)\n\nOld\n"));
+  assert.deepEqual(fs.readdirSync(dir), ["review-5.md"]);
+
+  const ghDir = path.join(dir, "gh");
+  const ghc = fake(
+    ghRules([
+      [
+        "gh api --hostname github.com --paginate --slurp repos/acme/app/pulls/12/comments",
+        out([[{ id: 9, pull_request_review_id: 4, path: "c.ts", line: null, original_line: 2 }]]),
+      ],
+      [
+        "gh api --hostname github.com --paginate --slurp repos/acme/app/pulls/12/reviews",
+        out([[{ id: 4, user: { login: "bob" }, state: "COMMENTED", commit_id: "def", body: "" }]]),
+      ],
+    ]),
+  );
+  const gh = JSON.parse(main(["reviews", "12", "--out", ghDir], ghc.run).stdout);
+  assert.deepEqual(
+    gh.map((r: { id: number; comments: number }) => [r.id, r.comments]),
+    [[4, 1]],
+  );
+  assert.match(fs.readFileSync(gh[0].file, "utf8"), /### c\.ts:2 \(comment 9\)/);
+});
+
+test("resolve explains a host whose API cannot resolve conversations", () => {
+  const stderr =
+    "Error: Gitea API returned HTTP 405 for POST /api/v1/repos/me/app/pulls/comments/31/resolve";
+  assert.throws(
+    () =>
+      main(
+        ["resolve", "31", "--pr", "7"],
+        fake(gtRules([["gt pr review resolve", { code: 1, stderr }]])).run,
+      ),
+    (e: ExitError) => /resolve them in the web UI/.test(e.message),
+  );
+});
+
 /** A gt PR view that turns merged once `gt pr merge` ran. */
 function mergeRules(opts: { mergeCode?: number; deleteCode?: number } = {}) {
   let merged = false;

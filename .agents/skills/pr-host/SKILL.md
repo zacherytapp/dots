@@ -15,7 +15,8 @@ node "$PR_TS" context [PR]                                # one JSON snapshot of
 node "$PR_TS" checks [PR] [--wait] [--sha <sha>]          # required checks; --wait blocks until done
 node "$PR_TS" comment --marker <m> --body-file <f> [PR | --issue <n>]   # prints the comment URL
 node "$PR_TS" review --marker <m> --body-file <f> [--comments-file <f>] [--request-changes] [PR]
-node "$PR_TS" resolve <thread-id>... [--pr <PR>]          # resolve inline threads by context id
+node "$PR_TS" reviews [PR] [--out <dir>]                  # full reviews as .tmp/pr-<n>/review-<id>.md
+node "$PR_TS" resolve <thread-id>... [--pr <PR>]          # resolve threads by context id (Forgejo has no API: HTTP 405)
 node "$PR_TS" ready [PR]                                  # mark a draft ready
 node "$PR_TS" merge [PR] --method squash|merge|rebase --sha <sha> [--delete-branch]
 ```
@@ -34,19 +35,19 @@ The host of the PR's base repository decides the CLI: `gh` for GitHub (and hosts
 
 ## `context` fields
 
-| Field                                              | Meaning                                                                                                                             |
-| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `host`, `cli`, `login`                             | the host, the CLI chosen for it, and your login there                                                                               |
-| `number`, `title`, `url`                           | the PR                                                                                                                              |
-| `state`, `draft`                                   | `open`, `closed` or `merged`; draft flag                                                                                            |
-| `mergeable`                                        | `false` is a conflict; `null` means the host is still calculating it                                                                |
-| `base.repo`, `base.ref`, `base.remote`             | where the PR merges, and the local remote for that repository                                                                       |
-| `base.isDefault`                                   | `base.ref` is the repository's default branch                                                                                       |
-| `head.repo`, `head.ref`, `head.sha`, `head.remote` | the PR's branch, its current tip, and the local remote it lives on                                                                  |
-| `reviewDecision`                                   | `approved`, `changes_requested`, `review_required`, or `null`                                                                       |
-| `checks`                                           | `scope` (`required`, or `all` when the base requires none), `state` (`pass`, `fail`, `pending`, `none`), `failing`, `pending` names |
-| `unresolvedThreads[]`                              | `id` (what `resolve` takes), `path`, `line`, `author`, `url`, `body` excerpt of each open inline conversation                       |
-| `linkedIssues[]`                                   | `repo`, `number`, `closes` (merging closes it), `state`, `title`, `url`                                                             |
+| Field                                              | Meaning                                                                                                          |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `host`, `cli`, `login`                             | the host, the CLI chosen for it, and your login there                                                            |
+| `number`, `title`, `url`                           | the PR                                                                                                           |
+| `state`, `draft`                                   | `open`, `closed` or `merged`; draft flag                                                                         |
+| `mergeable`                                        | `false` is a conflict; `null` means the host is still calculating it                                             |
+| `base.repo`, `base.ref`, `base.remote`             | where the PR merges, and the local remote for that repository                                                    |
+| `base.isDefault`                                   | `base.ref` is the repository's default branch                                                                    |
+| `head.repo`, `head.ref`, `head.sha`, `head.remote` | the PR's branch, its current tip, and the local remote it lives on                                               |
+| `reviewDecision`                                   | `approved`, `changes_requested`, `review_required`, or `null`                                                    |
+| `checks`                                           | `scope` (`required`; `all` if the base requires none), `state` (pass, fail, pending, none), `failing`, `pending` |
+| `unresolvedThreads[]`                              | `id` (what `resolve` takes), `path`, `line`, `author`, `url`, `body` excerpt of each open inline thread          |
+| `linkedIssues[]`                                   | `repo`, `number`, `closes` (merging closes it), `state`, `title`, `url`                                          |
 
 `base.remote` and `head.remote` differ on a fork, and either is `null` when no local remote points at that repository. Fetch, push and delete through the matching one; `origin` is just a name.
 
@@ -55,6 +56,7 @@ The host of the PR's base repository decides the CLI: `gh` for GitHub (and hosts
 - **`checks --wait`** without `--sha` guards on local `HEAD` when the PR's head branch is checked out.
 - **`comment`** upserts your comment carrying `<!-- <marker> -->`, adding the marker when the body lacks it. Each skill owns one marker, `<skill>:<purpose>`, so reruns edit one comment.
 - **`review`** posts as the host's review agent (on Forgejo and Gitea, the `gt-reviewer` login) with `--comments-file`'s inline comments (an array of `path`, `body`, `new_position`). When the agent has no login or can't see the repository, it upserts your `--marker` comment instead. It prints `as` (`reviewer` or `user`), `login`, `url`, and the fallback `reason`.
+- **`reviews`** prints `id`, `author`, `state`, `commit`, `url`, `file` per review. Read the files; `context` holds only excerpts.
 - **`merge`** refuses with exit 6 when the head moved past `--sha` and prints `mergeCommit`. `--delete-branch` deletes the recorded `head.repo`/`head.ref` on the host, reporting `branchDeleted: false` and a `reason` when protection or permissions stop it.
 
 ## Anything else

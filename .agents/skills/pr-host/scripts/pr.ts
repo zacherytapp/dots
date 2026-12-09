@@ -9,6 +9,7 @@
  *   node pr.ts checks [PR] [--wait] [--sha <sha>] [--remote <name>]
  *   node pr.ts comment --marker <m> --body-file <f> [PR | --issue <n>] [--remote <name>]
  *   node pr.ts review --marker <m> --body-file <f> [--comments-file <f>] [--request-changes] [PR]
+ *   node pr.ts reviews [PR] [--out <dir>] [--remote <name>]
  *   node pr.ts resolve <thread-id>... [--pr <PR>] [--remote <name>]
  *   node pr.ts merge [PR] --method squash|merge|rebase --sha <sha> [--delete-branch] [--remote <name>]
  *   node pr.ts ready [PR] [--remote <name>]
@@ -19,6 +20,9 @@
  * remote that hosts the PR (default: `upstream`, else `origin`, else the only remote).
  * `base` works before a PR exists: `{host, cli, repo, remote, defaultBranch}` of that remote.
  * `review` posts as the host's review agent, else falls back to your marker comment.
+ * `reviews` writes each submitted review that has text, body and inline comments untruncated, to
+ * `<dir>/review-<id>.md` (default `.tmp/pr-<n>`) and prints them oldest first as
+ * `{id, author, state, submittedAt, commit, url, comments, file}`.
  * `resolve` takes the `id`s of `context.unresolvedThreads[]` as positionals (never a PR, so a
  * numeric Forgejo id is not mistaken for one) and prints `{number, resolved}`.
  * `merge` needs `--sha`, the head you reviewed: it exits 6 without merging when the head moved,
@@ -42,6 +46,7 @@ import {
   type MergeMethod,
   type PullSummary,
   type Repo,
+  type Review,
   type ReviewEvent,
   type Run,
   type Thread,
@@ -444,6 +449,36 @@ export function base(run: Run, t: Target): BaseInfo {
   };
 }
 
+export type ReviewFile = Omit<Review, "body" | "comments"> & { comments: number; file: string };
+
+function reviewMarkdown(v: Review): string {
+  const title = `# Review ${v.id}: ${v.state} by ${v.author ?? "unknown"}`;
+  const facts = [v.submittedAt, v.commit && `at ${v.commit}`, v.url].filter(Boolean).join(", ");
+  const parts = [title, facts, v.body.trim()];
+  if (v.comments.length) parts.push("## Inline comments");
+  for (const c of v.comments) {
+    const where = c.line === null ? c.path : `${c.path}:${c.line}`;
+    const state = c.resolved ? ", resolved" : "";
+    parts.push(`### ${where} (comment ${c.id}${state})`, c.url ?? "", c.body.trim());
+  }
+  return `${parts.filter(Boolean).join("\n\n")}\n`;
+}
+
+/** Writes every review that has a body or inline comments to `dir`, in full. */
+export function reviews(run: Run, t: Target, dir?: string): ReviewFile[] {
+  const v = view(run, t);
+  const out = dir ?? path.join(".tmp", `pr-${v.number}`);
+  const written: ReviewFile[] = [];
+  for (const { body, comments, ...rest } of t.cli.reviews(run, t, v.number)) {
+    if (!body.trim() && !comments.length) continue;
+    const file = path.join(out, `review-${rest.id}.md`);
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(file, reviewMarkdown({ body, comments, ...rest }));
+    written.push({ ...rest, comments: comments.length, file });
+  }
+  return written;
+}
+
 /** Resolves the inline conversations by id. */
 export function resolveThreads(
   run: Run,
@@ -554,6 +589,7 @@ const USAGE = `usage:
   pr.ts checks [PR] [--wait] [--sha <sha>] [--remote <name>]
   pr.ts comment --marker <m> --body-file <f> [PR | --issue <n>] [--remote <name>]
   pr.ts review --marker <m> --body-file <f> [--comments-file <f>] [--request-changes] [PR] [--remote <name>]
+  pr.ts reviews [PR] [--out <dir>] [--remote <name>]
   pr.ts resolve <thread-id>... [--pr <PR>] [--remote <name>]
   pr.ts merge [PR] --method squash|merge|rebase --sha <sha> [--delete-branch] [--remote <name>]
   pr.ts ready [PR] [--remote <name>]
@@ -570,6 +606,7 @@ const VALUE_FLAGS = [
   "base",
   "head",
   "title",
+  "out",
 ];
 const BOOLEAN_FLAGS = ["wait", "request-changes", "delete-branch", "draft"];
 
@@ -628,6 +665,11 @@ export function main(argv: string[], run: Run): { stdout: string; code: number }
       });
       return { stdout: url, code: 0 };
     }
+    case "reviews":
+      return {
+        stdout: JSON.stringify(reviews(run, target(), flags.get("out")), null, 2),
+        code: 0,
+      };
     case "context":
       return { stdout: JSON.stringify(context(run, target()), null, 2), code: 0 };
     case "checks": {

@@ -41,6 +41,29 @@ export interface Thread {
   url: string | null;
   body: string;
 }
+/** A submitted review with its full body and inline comments */
+export interface Review {
+  id: number;
+  author: string | null;
+  /** Lower-case: approved, request_changes (GitHub: changes_requested), comment, ... */
+  state: string;
+  submittedAt: string | null;
+  /** The head commit the review was made against */
+  commit: string | null;
+  url: string | null;
+  body: string;
+  comments: ReviewComment[];
+}
+export interface ReviewComment {
+  id: number;
+  path: string;
+  line: number | null;
+  author: string | null;
+  url: string | null;
+  body: string;
+  /** null where the host's REST API does not say (GitHub) */
+  resolved: boolean | null;
+}
 export interface View {
   number: number;
   title: string;
@@ -104,6 +127,8 @@ export interface Host {
   /** Blocks until the checks finish, streaming the CLI's progress to stderr */
   watch(run: Run, r: Repo, number: number, required: boolean): void;
   threads(run: Run, r: Repo, number: number): Thread[];
+  /** Every submitted review, oldest first, with untruncated bodies */
+  reviews(run: Run, r: Repo, number: number): Review[];
   issue(run: Run, r: Repo, number: number): Issue | null;
   comments(run: Run, r: Repo, number: number): HostComment[];
   /** Edits comment `id`, or creates one when `id` is null; returns its URL */
@@ -218,6 +243,25 @@ const GH_BUCKET: Record<string, Outcome> = {
   fail: "fail",
   cancel: "fail",
 };
+type GhReview = {
+  id: number;
+  user?: { login: string } | null;
+  state: string;
+  submitted_at?: string | null;
+  commit_id?: string | null;
+  html_url?: string;
+  body?: string | null;
+};
+type GhReviewComment = {
+  id: number;
+  pull_request_review_id: number | null;
+  path: string;
+  line?: number | null;
+  original_line?: number | null;
+  user?: { login: string } | null;
+  html_url?: string;
+  body?: string;
+};
 const GH_RESOLVE = `mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{id isResolved}}}`;
 const GH_THREADS = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved path line comments(first:1){nodes{url body author{login}}}}}}}}`;
 
@@ -328,6 +372,34 @@ export const gh: Host = {
         };
       });
   },
+  reviews(run, r, number) {
+    const list = <T>(what: string) => {
+      const path = `repos/${r.repo}/pulls/${number}/${what}`;
+      const args = ["api", "--hostname", r.host, "--paginate", "--slurp", path];
+      return json<T[][]>(run("gh", args), `gh api ${what}`).flat();
+    };
+    const comments = list<GhReviewComment>("comments");
+    return list<GhReview>("reviews").map((v) => ({
+      id: v.id,
+      author: v.user?.login ?? null,
+      state: v.state.toLowerCase(),
+      submittedAt: v.submitted_at ?? null,
+      commit: v.commit_id || null,
+      url: v.html_url ?? null,
+      body: v.body ?? "",
+      comments: comments
+        .filter((c) => c.pull_request_review_id === v.id)
+        .map((c) => ({
+          id: c.id,
+          path: c.path,
+          line: c.line ?? c.original_line ?? null,
+          author: c.user?.login ?? null,
+          url: c.html_url ?? null,
+          body: c.body ?? "",
+          resolved: null,
+        })),
+    }));
+  },
   issue(run, r, number) {
     const args = ["issue", "view", String(number), "-R", arg(r), "--json", "state,title,url"];
     const res = run("gh", args);
@@ -395,8 +467,18 @@ type GtView = {
   merge_commit_sha?: string | null;
   body: string;
 };
+type GtReview = {
+  id: number;
+  author?: string;
+  state: string;
+  submitted_at?: string;
+  commit?: string;
+  url?: string | null;
+  body?: string;
+};
 type GtReviewComment = {
   id: number;
+  review_id?: number;
   path: string;
   line?: number;
   old_line?: number;
@@ -462,7 +544,13 @@ export const gt: Host = {
         "--repo",
         arg(r),
       ]);
-      if (res.code !== 0) throw new ExitError(`gt pr review resolve ${id}: ${failure(res)}`);
+      if (res.code !== 0) {
+        // Forgejo (through 17) has no resolve endpoint and answers 405
+        const hint = /HTTP 405/.test(res.stderr)
+          ? "; this host's API cannot resolve conversations, so resolve them in the web UI"
+          : "";
+        throw new ExitError(`gt pr review resolve ${id}: ${failure(res)}${hint}`);
+      }
     }
   },
   merge(run, r, number, method, sha) {
@@ -546,6 +634,36 @@ export const gt: Host = {
     const fields = "id,path,line,old_line,resolver,author,url,body";
     const args = ["pr", "review", "comments", String(number), "--repo", arg(r), "--json", fields];
     return gtThreads(json(run(gtBin(r), args), "gt pr review comments"));
+  },
+  reviews(run, r, number) {
+    const list = <T>(what: string[], fields: string) => {
+      const args = ["pr", "review", ...what, String(number), "--repo", arg(r), "--limit", "1000"];
+      return json<T[]>(run(gtBin(r), [...args, "--json", fields]), `gt pr review ${what[0]}`);
+    };
+    const comments = list<GtReviewComment>(
+      ["comments"],
+      "id,review_id,path,line,old_line,resolver,author,url,body",
+    );
+    return list<GtReview>(["list"], "id,author,state,submitted_at,commit,url,body").map((v) => ({
+      id: v.id,
+      author: v.author || null,
+      state: v.state.toLowerCase(),
+      submittedAt: v.submitted_at || null,
+      commit: v.commit || null,
+      url: v.url || null,
+      body: v.body ?? "",
+      comments: comments
+        .filter((c) => c.review_id === v.id)
+        .map((c) => ({
+          id: c.id,
+          path: c.path,
+          line: c.line || c.old_line || null,
+          author: c.author || null,
+          url: c.url || null,
+          body: c.body ?? "",
+          resolved: Boolean(c.resolver),
+        })),
+    }));
   },
   issue(run, r, number) {
     const fields = "kind,state,title,url";
