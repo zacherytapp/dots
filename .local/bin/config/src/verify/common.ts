@@ -19,7 +19,7 @@ import {
   missingClaudeMcpServers,
   skillsLockPath,
 } from "../steps/agents.ts";
-import { PNPM_GLOBALS } from "../steps/toolchains.ts";
+import { PNPM_GLOBALS, pnpmPackageName } from "../steps/toolchains.ts";
 import type { Context } from "../lib/context.ts";
 import type { Verifier } from "../lib/verify.ts";
 
@@ -127,7 +127,8 @@ export function verifyToolchains(ctx: Context, v: Verifier): void {
   const globals = capture("pnpm", ["ls", "-g", "--depth=0", "--parseable"], {
     env: { PATH: ctx.user.searchPath() },
   }).stdout;
-  for (const pkg of PNPM_GLOBALS) {
+  for (const spec of PNPM_GLOBALS) {
+    const pkg = pnpmPackageName(spec);
     v.check(`pnpm global ${pkg}`, () =>
       globals.split("\n").some((l) => l.endsWith(`/node_modules/${pkg}`)),
     );

@@ -4,7 +4,8 @@
     "DISABLE_ERROR_REPORTING": "1",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
-    "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1"
+    "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
+    "VITEST_MAX_WORKERS": "4"
   },
   "includeCoAuthoredBy": false,
   "permissions": {
@@ -45,6 +46,11 @@
       "Bash(pnpm list:*)",
       "Bash(pnpm outdated:*)",
       "Bash(nvim --version:*)",
+      "Bash(node ~/.agents/skills/pr-host/scripts/pr.ts:*)",
+      "Bash(node /home/zakk/.agents/skills/pr-host/scripts/pr.ts:*)",
+      "Bash(node ~/.claude/skills/pr-host/scripts/pr.ts:*)",
+      "Bash(node /home/zakk/.claude/skills/pr-host/scripts/pr.ts:*)",
+      "mcp__forgejo",
       "WebFetch(domain:api.open-meteo.com)",
       "WebFetch(domain:raw.githubusercontent.com)",
       "WebFetch(domain:docs.anthropic.com)",
@@ -100,25 +106,25 @@
     "plannotator-review": "off",
     "plannotator-setup-goal": "off",
     "plannotator-visual-explainer": "off",
-    "sf-logs-debug": "user-invocable-only",
-    "sf-org-manage": "user-invocable-only",
-    "sf-review-code": "user-invocable-only",
-    "sf-scratch-org-cleanup": "user-invocable-only",
-    "deslop": "user-invocable-only",
+    "sf-logs-debug": "off",
+    "sf-org-manage": "off",
+    "sf-review-code": "off",
+    "sf-scratch-org-cleanup": "off",
+    "deslop": "off",
     "implement": "user-invocable-only",
     "implement-pr-fixes": "user-invocable-only",
     "merge-pr-into-main": "user-invocable-only",
-    "review-code": "user-invocable-only",
-    "review-issue": "user-invocable-only",
-    "sf-docs": "user-invocable-only",
-    "sf-implement": "user-invocable-only",
-    "sf-review-issue": "user-invocable-only",
+    "review-code": "off",
+    "review-issue": "off",
+    "sf-docs": "off",
+    "sf-implement": "off",
+    "sf-review-issue": "off",
     "to-spec": "user-invocable-only",
     "to-tickets": "user-invocable-only",
     "write-a-skill": "off",
     "clean-disk": "user-invocable-only",
-    "sf-quality-gate": "user-invocable-only",
-    "test-prune": "user-invocable-only",
+    "sf-quality-gate": "off",
+    "test-prune": "off",
     "mattpocock-skills:prototype": "user-invocable-only",
     "mattpocock-skills:research": "user-invocable-only",
     "mattpocock-skills:wizard": "user-invocable-only",
@@ -140,7 +146,9 @@
     "anthropic-skills:theme-factory": "off",
     "anthropic-skills:xlsx": "off",
     "plannotator-annotate": "off",
-    "plannotator-inbox": "off"
+    "plannotator-inbox": "off",
+    "setup-matt-pocock-skills": "off",
+    "triage-decisions": "off"
   },
   "hooks": {
     "SessionStart": [
@@ -408,7 +416,7 @@
   "effortLevel": "medium",
   "modelSettings": {
     "claude-opus-5-5": {
-      "effortLevel": "high"
+      "effortLevel": "medium"
     }
   },
   "tui": "fullscreen",
@@ -418,5 +426,6 @@
   "skipWorkflowUsageWarning": true,
   "theme": "dark",
   "editorMode": "vim",
+  "remoteControlAtStartup": true,
   "agentPushNotifEnabled": true
 }

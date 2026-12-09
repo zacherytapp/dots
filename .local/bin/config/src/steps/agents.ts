@@ -306,27 +306,33 @@ function installCodexPlugin(ctx: Context): void {
 // isn't stowed either (see antigravityMcpServers). Keep the four lists in step. Tokens come from
 // with-secrets through the two wrappers, never from this file.
 
+/**
+ * The browser MCP servers, run from their pnpm global binaries (see
+ * PNPM_GLOBALS). Each costs 200-300 MB per session, so Claude Code doesn't get
+ * them at user scope: `claude-browser-mcp` adds one to a single project.
+ * Keep the two definitions in step with that script.
+ */
+export function browserMcpServers(home: string): Record<string, object> {
+  const pnpmBin = (name: string) => join(home, ".local", "share", "pnpm", "bin", name);
+  return {
+    "firefox-devtools": {
+      type: "stdio",
+      command: pnpmBin("firefox-devtools-mcp"),
+      args: ["--tool-preset", "developer", "--headless", "--viewport", "1440x900"],
+    },
+    "chrome-devtools": {
+      type: "stdio",
+      command: pnpmBin("chrome-devtools-mcp"),
+      args: ["--isolated", "--no-usage-statistics"],
+    },
+  };
+}
+
 /** Claude Code's user-scope MCP servers, as `claude mcp add-json` takes them. */
 export function claudeMcpServers(home: string): Record<string, object> {
   const bin = (name: string) => join(home, ".local", "bin", name);
   const bearer = (name: string) => `${bin("mcp-bearer-header")} ${name}`;
   return {
-    "firefox-devtools": {
-      type: "stdio",
-      command: "npx",
-      args: [
-        "--prefer-offline",
-        "-y",
-        "@mozilla/firefox-devtools-mcp@0.10.7",
-        "--tool-preset",
-        "developer",
-      ],
-    },
-    "chrome-devtools": {
-      type: "stdio",
-      command: "npx",
-      args: ["--prefer-offline", "-y", "chrome-devtools-mcp@1.13.0"],
-    },
     browse: { type: "stdio", command: bin("browse"), args: ["mcp"] },
     forgejo: { type: "stdio", command: bin("forgejo-mcp-claude") },
     context7: {
@@ -367,15 +373,16 @@ function installClaudeMcpServers(ctx: Context): void {
 }
 
 /**
- * Antigravity's servers, the same set as claudeMcpServers. It has no
- * headersHelper, so context7 and github run their official stdio servers
+ * Antigravity's servers: claudeMcpServers plus browserMcpServers, since it has
+ * no per-project servers. It has no headersHelper, so context7 and github run their official stdio servers
  * through with-secrets wrappers instead of the hosted HTTP endpoints, and it
  * doesn't expand ~, so every path is absolute.
  */
 export function antigravityMcpServers(home: string): Record<string, object> {
   const bin = (name: string) => join(home, ".local", "bin", name);
   const servers: Record<string, object> = {};
-  for (const [name, def] of Object.entries(claudeMcpServers(home))) {
+  const all = { ...claudeMcpServers(home), ...browserMcpServers(home) };
+  for (const [name, def] of Object.entries(all)) {
     const { type, ...rest } = def as { type: string };
     if (type === "stdio") servers[name] = rest;
   }

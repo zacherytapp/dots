@@ -7,6 +7,7 @@ import {
   antigravityMcpServers,
   antigravitySkillPlan,
   antigravitySkillsDir,
+  browserMcpServers,
   claudeMcpServers,
   mergedAntigravityMcpConfig,
   missingClaudeMcpServers,
@@ -89,12 +90,16 @@ test("antigravitySkillPlan links every live skill and drops dead links, not real
   }
 });
 
-test("antigravityMcpServers matches Claude's servers, all stdio with absolute paths", () => {
+test("antigravityMcpServers has Claude's and the browser servers, stdio with absolute paths", () => {
   const servers = antigravityMcpServers("/h");
-  assert.deepEqual(Object.keys(servers).sort(), Object.keys(claudeMcpServers("/h")).sort());
+  const expected = [
+    ...Object.keys(claudeMcpServers("/h")),
+    ...Object.keys(browserMcpServers("/h")),
+  ];
+  assert.deepEqual(Object.keys(servers).sort(), expected.sort());
   for (const def of Object.values(servers)) {
     const { command } = def as { command?: string };
-    assert.ok(command && (command === "npx" || command.startsWith("/h/")), String(command));
+    assert.ok(command?.startsWith("/h/"), String(command));
     assert.ok(!("url" in def) && !("type" in def));
   }
 });

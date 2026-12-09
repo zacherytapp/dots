@@ -4,6 +4,12 @@
   "plugins": ["@plannotator/opencode@latest"],
   // Claude Code's global rules, so both harnesses follow the same ones.
   "instructions": ["~/.claude/rules/*.md"],
+  // The base policy already allows everything; these keep the review agent's
+  // Forgejo work (pr-host's pr.ts and the forgejo MCP) unprompted if it changes.
+  "permissions": [
+    { "action": "forgejo_*", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "node */pr-host/scripts/pr.ts *", "effect": "allow" }
+  ],
   "mcp": {
     "servers": {
       "firefox-devtools": {

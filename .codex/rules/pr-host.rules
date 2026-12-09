@@ -1,0 +1,18 @@
+# Codex exec policy: pr-host's pr.ts posts comments and reviews to Forgejo/GitHub
+# as the review agent, so it runs without approval (and outside the sandbox, for
+# network). Codex writes its own "always allow" choices to default.rules, not here.
+prefix_rule(
+    pattern = [
+        "node",
+        [
+            "/home/zakk/.agents/skills/pr-host/scripts/pr.ts",
+            "/home/zakk/.claude/skills/pr-host/scripts/pr.ts",
+        ],
+    ],
+    decision = "allow",
+    justification = "pr-host posts PR comments and reviews as the review agent",
+    match = [
+        "node /home/zakk/.agents/skills/pr-host/scripts/pr.ts review 72 --request-changes",
+    ],
+    not_match = ["node /home/zakk/.agents/skills/other/scripts/x.ts"],
+)

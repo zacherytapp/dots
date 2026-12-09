@@ -36,7 +36,17 @@ export const PNPM_GLOBALS = [
   "sql-formatter",
   "@fsouza/prettierd",
   "markdownlint-cli",
+  // MCP servers run from their pnpm binaries, not npx: npx leaves a ~100 MB
+  // `npm exec` parent running for every Claude session. Pinned on purpose.
+  "@mozilla/firefox-devtools-mcp@0.10.7",
+  "chrome-devtools-mcp@1.13.0",
 ] as const;
+
+/** The package name in a pnpm spec: "a@1", "@s/a@1" and "@s/a" give "a", "@s/a", "@s/a". */
+export function pnpmPackageName(spec: string): string {
+  const at = spec.lastIndexOf("@");
+  return at > 0 ? spec.slice(0, at) : spec;
+}
 
 const NEEDS_BUILD = new Set(["tree-sitter-cli", "opencode-ai"]);
 
@@ -92,11 +102,16 @@ export function installNode(ctx: Context, extraGlobals: readonly string[] = []):
   if (listing.status !== 0) throw new Error(`pnpm ls -g failed: ${listing.stderr.trim()}`);
   const lines = listing.stdout.split("\n");
   const wanted = [...PNPM_GLOBALS, ...extraGlobals];
-  const missing = wanted.filter((pkg) => !lines.some((l) => l.endsWith(`/node_modules/${pkg}`)));
+  const missing = wanted.filter(
+    (spec) => !lines.some((l) => l.endsWith(`/node_modules/${pnpmPackageName(spec)}`)),
+  );
   if (missing.length === 0) return note("pnpm globals already installed");
   // pnpm skips dependency build scripts unless allowed; tree-sitter-cli's
   // postinstall is what downloads the binary
-  const builds = missing.filter((p) => NEEDS_BUILD.has(p)).map((p) => `--allow-build=${p}`);
+  const builds = missing
+    .map(pnpmPackageName)
+    .filter((p) => NEEDS_BUILD.has(p))
+    .map((p) => `--allow-build=${p}`);
   user.run("pnpm", ["add", "-g", ...builds, ...missing]);
 }
 

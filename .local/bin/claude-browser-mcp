@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# usage: claude-browser-mcp <firefox|chrome> [add|remove]
+#
+# Adds (or removes) a browser MCP server for Claude Code in the current project
+# only (local scope: private, kept in ~/.claude.json, nothing written to the
+# repo). They aren't at user scope because each one holds 200-300 MB in every
+# Claude session. Keep the definitions in step with browserMcpServers in
+# .local/bin/config/src/steps/agents.ts.
+set -euo pipefail
+
+prog=${0##*/}
+bin="${PNPM_HOME:-$HOME/.local/share/pnpm}/bin"
+
+case ${1:-} in
+  firefox)
+    name=firefox-devtools
+    json='{"type":"stdio","command":"'"$bin"'/firefox-devtools-mcp","args":["--tool-preset","developer","--headless","--viewport","1440x900"]}'
+    ;;
+  chrome)
+    name=chrome-devtools
+    json='{"type":"stdio","command":"'"$bin"'/chrome-devtools-mcp","args":["--isolated","--no-usage-statistics"]}'
+    ;;
+  *)
+    echo "usage: $prog <firefox|chrome> [add|remove]" >&2
+    exit 2
+    ;;
+esac
+
+case ${2:-add} in
+  add) exec claude mcp add-json --scope local "$name" "$json" ;;
+  remove) exec claude mcp remove --scope local "$name" ;;
+  *)
+    echo "usage: $prog <firefox|chrome> [add|remove]" >&2
+    exit 2
+    ;;
+esac

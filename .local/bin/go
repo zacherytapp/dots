@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# go wrapper for coding-agent shells. Installed as ~/.local/bin/go.
+#
+# Outside an agent shell (CLAUDECODE unset) it execs the real go untouched.
+# Inside one it:
+#   - defaults GOMAXPROCS so each agent's builds and tests use a few cores, not all;
+#   - queues the heavy commands (go test, go vet, go run of deadcode or
+#     golangci-lint) behind a machine-wide pool of slots, so only a couple run
+#     at once however many agents are working.
+#
+# Tuning (environment):
+#   AGENT_HEAVY_SLOTS   how many heavy commands may run at once (default 2; 0 disables queueing)
+#   AGENT_GOMAXPROCS    GOMAXPROCS to default to (default 4; 0 leaves it alone)
+
+self=$(readlink -f "${BASH_SOURCE[0]}")
+real=
+IFS=: read -ra dirs <<<"$PATH"
+for d in "${dirs[@]}"; do
+  [ -n "$d" ] && [ -x "$d/go" ] || continue
+  [ "$(readlink -f "$d/go")" = "$self" ] && continue
+  real=$d/go
+  break
+done
+if [ -z "$real" ]; then
+  echo "go-agent-slot: no real go found on PATH" >&2
+  exit 127
+fi
+
+[ -n "${CLAUDECODE:-}" ] || exec "$real" "$@"
+
+procs=${AGENT_GOMAXPROCS:-4}
+if [ -z "${GOMAXPROCS:-}" ] && [ "$procs" -gt 0 ] 2>/dev/null; then
+  export GOMAXPROCS=$procs
+fi
+
+slots=${AGENT_HEAVY_SLOTS:-2}
+[ "$slots" -gt 0 ] 2>/dev/null || exec "$real" "$@"
+[ -z "${AGENT_HEAVY_SLOT_HELD:-}" ] || exec "$real" "$@"
+
+args=("$@")
+i=0
+while [ "${args[i]-}" = -C ]; do i=$((i + 2)); done
+heavy=0
+case "${args[i]-}" in
+  test | vet) heavy=1 ;;
+  run)
+    for a in "${args[@]:i+1}"; do
+      case "$a" in
+        *deadcode* | *golangci-lint*) heavy=1 ;;
+      esac
+    done
+    ;;
+esac
+[ "$heavy" -eq 1 ] || exec "$real" "$@"
+
+lockdir=${XDG_RUNTIME_DIR:-/tmp}/agent-heavy-slots
+mkdir -p "$lockdir" || exec "$real" "$@"
+command -v flock >/dev/null || exec "$real" "$@"
+
+export AGENT_HEAVY_SLOT_HELD=1
+busy=222
+told=0
+while :; do
+  for ((n = 1; n <= slots; n++)); do
+    flock -n -o -E "$busy" "$lockdir/slot.$n" "$real" "$@"
+    rc=$?
+    [ "$rc" -eq "$busy" ] || exit "$rc"
+  done
+  if [ "$told" -eq 0 ]; then
+    echo "go-agent-slot: all $slots heavy-job slots are in use by other agents; waiting for one (this is expected, do not retry or work around it)" >&2
+    told=1
+  fi
+  sleep 1
+done
