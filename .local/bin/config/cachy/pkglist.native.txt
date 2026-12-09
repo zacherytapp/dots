@@ -4,6 +4,7 @@ alsa-firmware
 alsa-plugins
 alsa-utils
 ansible
+antigravity
 appmenu-gtk-module
 awesome-terminal-fonts
 base
@@ -90,6 +91,7 @@ ghostty
 gimp
 git
 git-delta
+gitea-cli
 github-cli
 gitleaks
 glances
