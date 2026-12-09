@@ -15,6 +15,10 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
+-- Mason's binaries on PATH without loading mason.nvim, so LSP servers,
+-- formatters and linters it installed resolve before it loads (on VeryLazy)
+vim.env.PATH = vim.fn.stdpath("data") .. "/mason/bin:" .. vim.env.PATH
+
 local python_host = vim.fn.expand("~/.pyenv/versions/neovim/bin/python")
 if vim.fn.filereadable(python_host) == 1 then
   vim.g.python3_host_prog = python_host
@@ -37,7 +41,8 @@ require("lazy").setup({
   },
   defaults = { version = false },
   install = { colorscheme = { "gruvbox-material", "habamax" } },
-  checker = { enabled = true, notify = false },
+  -- no background `git fetch` of every plugin; check with :Lazy check
+  checker = { enabled = false },
   change_detection = { notify = false },
   rocks = { enabled = false }, -- no plugin here needs luarocks
   ui = { border = "rounded" },

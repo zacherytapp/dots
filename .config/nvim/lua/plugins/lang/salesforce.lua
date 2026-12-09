@@ -185,10 +185,35 @@ return {
     "xixiaofinland/sf.nvim",
     name = "sf.nvim",
     branch = "main",
-    event = "VeryLazy",
+    -- Only in Salesforce projects: its autocmds search upward for
+    -- sfdx-project.json on every buffer, and it pulls in fzf-lua.
+    -- Loads on these filetypes, the <leader>m keys, or the first buffer
+    -- (or cwd) inside an sfdx project (see init).
+    ft = { "apex", "soql", "sosl", "sflog", "visualforce", "aura" },
     dependencies = { "nvim-treesitter/nvim-treesitter", "ibhagwan/fzf-lua" },
     init = function()
       sflsp.setup()
+      local group = vim.api.nvim_create_augroup("user_sf_load", { clear = true })
+      local function load_if_sfdx(path)
+        if path ~= "" and vim.fs.root(path, sfdx_root) then
+          vim.api.nvim_del_augroup_by_id(group)
+          vim.schedule(function()
+            require("lazy").load({ plugins = { "sf.nvim" } })
+          end)
+        end
+      end
+      vim.api.nvim_create_autocmd({ "BufReadPost", "BufNewFile" }, {
+        group = group,
+        callback = function(ev)
+          load_if_sfdx(vim.api.nvim_buf_get_name(ev.buf))
+        end,
+      })
+      vim.api.nvim_create_autocmd({ "VimEnter", "DirChanged" }, {
+        group = group,
+        callback = function()
+          load_if_sfdx(vim.uv.cwd() or "")
+        end,
+      })
     end,
     config = function()
       require("sf").setup({

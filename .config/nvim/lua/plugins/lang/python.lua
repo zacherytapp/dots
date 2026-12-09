@@ -50,7 +50,24 @@ return {
   {
     "stevearc/conform.nvim",
     opts = {
-      formatters_by_ft = { python = { "ruff_organize_imports", "ruff_format" } },
+      formatters_by_ft = { python = { "ruff_fix", "ruff_organize_imports", "ruff_format" } },
+      formatters = {
+        -- Only drop unused imports (F401) on save, not every fixable rule
+        ruff_fix = {
+          args = {
+            "check",
+            "--fix",
+            "--select",
+            "F401",
+            "--force-exclude",
+            "--exit-zero",
+            "--no-cache",
+            "--stdin-filename",
+            "$FILENAME",
+            "-",
+          },
+        },
+      },
     },
   },
   {

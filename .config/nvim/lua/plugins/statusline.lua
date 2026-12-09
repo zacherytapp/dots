@@ -2,8 +2,9 @@ local icons = require("assets").icons
 local c = require("assets").colors
 
 local function sf_org()
-  local ok, sf = pcall(require, "sf")
-  if not ok then
+  -- require() would make lazy.nvim load sf.nvim outside Salesforce projects
+  local sf = package.loaded["sf"]
+  if not sf then
     return ""
   end
   local ok_org, org = pcall(sf.get_target_org)

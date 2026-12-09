@@ -50,7 +50,8 @@ return {
               group = vim.api.nvim_create_augroup("user_eslint_fix_" .. buf, { clear = true }),
               buffer = buf,
               callback = function()
-                if not require("util").autoformat_enabled(buf) then
+                -- request_sync blocks the save; an unmodified buffer has nothing new to fix
+                if not vim.bo[buf].modified or not require("util").autoformat_enabled(buf) then
                   return
                 end
                 client:request_sync("workspace/executeCommand", {

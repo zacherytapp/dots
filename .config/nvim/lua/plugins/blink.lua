@@ -2,10 +2,9 @@ return {
   {
     "saghen/blink.cmp",
     event = { "InsertEnter", "CmdlineEnter" },
-    dependencies = {
-      "rafamadriz/friendly-snippets",
-      { "L3MON4D3/LuaSnip", version = "v2.*" },
-    },
+    -- LuaSnip (plugins/lsp.lua) isn't a dependency: blink require()s it on
+    -- first snippet use, so opening a file doesn't pay for loading it
+    dependencies = { "rafamadriz/friendly-snippets" },
     version = "1.*",
     opts = {
       snippets = { preset = "luasnip" },

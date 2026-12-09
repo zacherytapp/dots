@@ -162,6 +162,9 @@ return {
     "andymass/vim-matchup",
     init = function()
       vim.g.matchup_matchparen_offscreen = { method = "popup" }
+      -- highlight matches on a timer instead of on every CursorMoved
+      -- (~4ms per cursor move in a TS file otherwise)
+      vim.g.matchup_matchparen_deferred = 1
     end,
   },
   {

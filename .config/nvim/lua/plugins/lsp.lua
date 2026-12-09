@@ -4,9 +4,10 @@ return {
   {
     "neovim/nvim-lspconfig",
     event = { "BufReadPre", "BufNewFile" },
+    -- blink sets the completion capabilities the servers start with. Mason
+    -- isn't needed: init.lua puts its bin dir on PATH.
     dependencies = {
       "saghen/blink.cmp",
-      "mason-org/mason.nvim",
       "b0o/schemastore.nvim",
     },
     ---@class UserLspOpts
@@ -79,10 +80,12 @@ return {
       enable_available()
 
       -- Mason installs run async on first start: enable servers as their binaries appear
-      local ok, registry = pcall(require, "mason-registry")
-      if ok then
-        registry:on("package:install:success", vim.schedule_wrap(enable_available))
-      end
+      -- (the mason spec below relays its install events as User MasonPackageInstalled)
+      vim.api.nvim_create_autocmd("User", {
+        group = vim.api.nvim_create_augroup("user_lsp_mason", { clear = true }),
+        pattern = "MasonPackageInstalled",
+        callback = enable_available,
+      })
 
       vim.api.nvim_create_user_command("LspMissing", function()
         local missing = vim.tbl_filter(function(name)
@@ -121,10 +124,13 @@ return {
   },
   {
     "mason-org/mason.nvim",
-    cmd = "Mason",
+    -- after the first file is on screen: setup and the registry refresh cost ~7ms
+    event = "VeryLazy",
+    cmd = { "Mason", "MasonInstall", "MasonUninstall", "MasonUninstallAll", "MasonUpdate", "MasonLog" },
     build = ":MasonUpdate",
     opts_extend = { "ensure_installed" },
     opts = {
+      PATH = "skip", -- init.lua already prepends mason/bin
       ui = {
         border = "rounded",
         icons = { package_installed = "✓", package_pending = "➜", package_uninstalled = "✗" },
@@ -134,6 +140,12 @@ return {
     config = function(_, opts)
       require("mason").setup(opts)
       local registry = require("mason-registry")
+      registry:on(
+        "package:install:success",
+        vim.schedule_wrap(function()
+          vim.api.nvim_exec_autocmds("User", { pattern = "MasonPackageInstalled", modeline = false })
+        end)
+      )
       registry.refresh(function()
         for _, name in ipairs(opts.ensure_installed) do
           local ok, pkg = pcall(registry.get_package, name)

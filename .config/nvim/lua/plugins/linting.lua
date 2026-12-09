@@ -51,14 +51,26 @@ return {
         return result
       end
 
-      local function do_lint()
+      --- Linters without stdin read the file on disk, which InsertLeave doesn't change:
+      --- rerunning them there costs a process (a JVM for pmd) for stale results
+      local function reads_stdin(name)
+        local linter = lint.linters[name]
+        if type(linter) == "function" then
+          local ok, resolved = pcall(linter)
+          linter = ok and resolved or nil
+        end
+        return type(linter) == "table" and linter.stdin == true
+      end
+
+      ---@param stdin_only boolean
+      local function do_lint(stdin_only)
         local buf = vim.api.nvim_get_current_buf()
         if vim.bo[buf].buftype ~= "" then
           return
         end
         local names = {}
         for _, l in ipairs(resolve(buf)) do
-          if l.state == "run" then
+          if l.state == "run" and (not stdin_only or reads_stdin(l.name)) then
             names[#names + 1] = l.name
           end
         end
@@ -68,10 +80,21 @@ return {
       end
 
       local timer = assert(vim.uv.new_timer())
+      -- a debounce window that saw any non-InsertLeave event runs every linter
+      local stdin_only = true
       vim.api.nvim_create_autocmd(opts.events, {
         group = vim.api.nvim_create_augroup("user_lint", { clear = true }),
-        callback = function()
-          timer:start(100, 0, vim.schedule_wrap(do_lint))
+        callback = function(args)
+          stdin_only = stdin_only and args.event == "InsertLeave"
+          timer:start(
+            100,
+            0,
+            vim.schedule_wrap(function()
+              local only = stdin_only
+              stdin_only = true
+              do_lint(only)
+            end)
+          )
         end,
       })
 
