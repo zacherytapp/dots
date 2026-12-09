@@ -472,6 +472,7 @@ import {
 } from "herdr";
 
 // .config/herdr-app/src/shared/sources.ts
+import { window as appWindow } from "herdr";
 var NODES = {
   sidebar: "sidebar",
   spaces: "mc-spaces",

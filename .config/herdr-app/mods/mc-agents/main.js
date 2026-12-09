@@ -10,6 +10,7 @@ import {
   notify as notify2,
   panes as panes3,
   playSound,
+  readTextFile as readTextFile3,
   run as run2,
   setAgentOrder,
   setShared as setShared3,
@@ -21,6 +22,7 @@ import {
 } from "herdr";
 
 // .config/herdr-app/src/shared/sources.ts
+import { window as appWindow } from "herdr";
 var NODES = {
   sidebar: "sidebar",
   spaces: "mc-spaces",
@@ -35,6 +37,9 @@ var KEYS = {
   /** Per source: "space" or "all". */
   scope: (source) => `mc.${source}.scope`,
 };
+function windowShown() {
+  return appWindow()?.visible !== false;
+}
 
 // .config/herdr-app/src/shared/launch.ts
 import {
@@ -910,34 +915,63 @@ import { exec as exec6, machines } from "herdr";
 
 // .config/herdr-app/src/mods/mc-agents/jobs-model.ts
 var CLOSED = /* @__PURE__ */ new Set(["done", "failed"]);
+function parseJob(id, text, machine) {
+  try {
+    const s = JSON.parse(text);
+    const str = (k) => (typeof s[k] === "string" ? s[k] : "");
+    const updated = Date.parse(str("updatedAt") || str("createdAt"));
+    return {
+      id,
+      machine,
+      state: str("state") || "unknown",
+      detail: str("detail").replace(/\s+/g, " ").trim(),
+      name: str("name") || str("intent").slice(0, 60) || id,
+      cwd: str("cwd"),
+      sessionId: str("sessionId") || str("resumeSessionId"),
+      updated: Number.isFinite(updated) ? updated : 0,
+      tokens: typeof s.tokens === "number" ? s.tokens : null,
+    };
+  } catch {
+    return null;
+  }
+}
 function parseJobs(stdout, machine) {
   const jobs = [];
   for (const block of stdout.split("").slice(1)) {
     const nl = block.indexOf("\n");
     if (nl <= 0) continue;
-    const id = block.slice(0, nl).trim();
-    try {
-      const s = JSON.parse(block.slice(nl + 1));
-      const str = (k) => (typeof s[k] === "string" ? s[k] : "");
-      const updated = Date.parse(str("updatedAt") || str("createdAt"));
-      jobs.push({
-        id,
-        machine,
-        state: str("state") || "unknown",
-        detail: str("detail").replace(/\s+/g, " ").trim(),
-        name: str("name") || str("intent").slice(0, 60) || id,
-        cwd: str("cwd"),
-        sessionId: str("sessionId") || str("resumeSessionId"),
-        updated: Number.isFinite(updated) ? updated : 0,
-        tokens: typeof s.tokens === "number" ? s.tokens : null,
-      });
-    } catch {}
+    const job = parseJob(block.slice(0, nl).trim(), block.slice(nl + 1), machine);
+    if (job) jobs.push(job);
   }
   return jobs;
 }
-function touchesState(paths, root) {
+function parseRead(stdout, machine) {
+  if (!stdout.startsWith("")) return { same: false, sum: "", jobs: parseJobs(stdout, machine) };
+  const nl = stdout.indexOf("\n");
+  const head = stdout.slice(1, nl < 0 ? void 0 : nl).trim();
+  if (head === "same") return { same: true };
+  return { same: false, sum: head, jobs: nl < 0 ? [] : parseJobs(stdout.slice(nl + 1), machine) };
+}
+function remoteEvery(jobs, now, visible, idle = 5) {
+  if (!visible) return idle;
+  return jobs.some((j) => jobStatus(j, now) !== "idle") ? 1 : idle;
+}
+function changedJobs(paths, root) {
   const base = root.replace(/\/+$/, "");
-  return paths.some((p) => p.replace(/\/+$/, "") === base || p.endsWith("/state.json"));
+  const ids = /* @__PURE__ */ new Set();
+  for (const p of paths) {
+    const path = p.replace(/\/+$/, "");
+    if (path === base) return null;
+    if (!path.startsWith(`${base}/`)) continue;
+    const [id, file, ...rest] = path.slice(base.length + 1).split("/");
+    if (id && file === "state.json" && !rest.length) ids.add(id);
+  }
+  return [...ids];
+}
+function mergeJobs(jobs, changed) {
+  const by = new Map(jobs.map((j) => [j.id, j]));
+  for (const j of changed) by.set(j.id, j);
+  return [...by.values()];
 }
 var STALE_WORKING = 60 * 6e4;
 function jobStatus(job, now) {
@@ -975,29 +1009,39 @@ function skipAfterFailures(fails) {
   return fails <= 0 ? 0 : Math.min(2 ** fails - 1, 11);
 }
 function jobsKey(jobs) {
-  return jobs.map((j) => `${j.machine}/${j.id}/${j.state}/${j.detail}/${j.updated}`).join("\n");
+  return jobs
+    .map(
+      (j) => `${j.machine}/${j.id}/${j.state}/${j.detail}/${j.name}/${Math.floor(j.updated / 6e4)}`,
+    )
+    .join("\n");
 }
 
 // .config/herdr-app/src/mods/mc-agents/jobs.ts
 var READER2 = [
   'cd "$HOME/.claude/jobs" 2>/dev/null || exit 0',
-  `{ find . -mindepth 2 -maxdepth 2 -name state.json -mmin -2880; grep -LE '"state":"(done|failed)"' */state.json 2>/dev/null; } |`,
-  "  sed 's#^\\./##' | sort -u | while read -r f; do",
-  '    [ -f "$f" ] || continue',
-  '    printf "\\036%s\\n" "${f%%/*}"',
-  '    cat "$f"',
-  '    printf "\\n"',
-  "  done",
+  "files=$({ find . -mindepth 2 -maxdepth 2 -name state.json -mmin -2880;",
+  `  grep -LE '^(\\{| {0,2})"state" *: *"(done|failed)"' */state.json 2>/dev/null; } |`,
+  "  sed 's#^\\./##' | sort -u)",
+  '[ -n "$files" ] || exit 0',
+  // Job ids have no spaces, so the list splits into one argument per file.
+  `out=$(awk 'FNR == 1 { id = FILENAME; sub(/\\/.*/, "", id); printf "\\036%s\\n", id } { print }' $files 2>/dev/null)`,
+  'sum=$(printf "%s" "$out" | cksum)',
+  'if [ "$sum" = "$1" ]; then printf "\\035same\\n"; exit 0; fi',
+  'printf "\\035%s\\n%s\\n" "$sum" "$out"',
 ].join("\n");
 function jobMachines() {
   return machines()
     .filter((m) => m.name && m.layout !== "unavailable")
     .map((m) => m.name);
 }
-async function readJobsOn(machine) {
+async function readJobsOn(machine, sum = "") {
   try {
-    const r = await exec6("sh", ["-c", READER2], { on: machine ?? void 0, timeout: 15e3 });
-    return parseJobs(r.stdout, machine);
+    const r = await exec6("sh", ["-c", READER2, "sh", sum], {
+      on: machine ?? void 0,
+      timeout: 15e3,
+    });
+    if (r.code !== 0) return null;
+    return parseRead(r.stdout, machine);
   } catch {
     return null;
   }
@@ -1317,6 +1361,7 @@ function buildModel(input) {
 var narrow = () => (findNode(layout(), NODES.sidebar)?.size?.px ?? Infinity) < 160;
 var REMOTE_JOBS_MS = 3e3;
 var LOCAL_JOBS_MS = 15e3;
+var REWATCH_MS = 6e4;
 var FOLDED_AT_FIRST = ["jobs-stopped", "jobs-old"];
 function attachJob(job) {
   const existing = findTab(job.name);
@@ -1352,6 +1397,8 @@ var Agents = class extends View {
     this.jobsBusy = /* @__PURE__ */ new Set();
     this.jobsAgain = /* @__PURE__ */ new Set();
     this.jobsFails = /* @__PURE__ */ new Map();
+    this.jobsSum = /* @__PURE__ */ new Map();
+    this.jobsTick = /* @__PURE__ */ new Map();
     this.contextSeen = { key: "", at: 0 };
     this.lastStatus = null;
     this.finished = /* @__PURE__ */ new Set();
@@ -1397,7 +1444,7 @@ var Agents = class extends View {
     return shared3(KEYS.agentsFolded) !== true;
   }
   readContext(cx) {
-    if (this.reading || !this.open()) return;
+    if (this.reading || !this.open() || !windowShown()) return;
     const rows = this.rows.filter((r) => r.depth === 0);
     const key = contextKey(rows);
     const now = Date.now();
@@ -1417,27 +1464,60 @@ var Agents = class extends View {
       }
     });
   }
-  /** Reads this computer's jobs the moment Claude Code writes one (state.json). */
+  /**
+   * Follows this computer's jobs as Claude Code writes them. A working job rewrites its record
+   * every few seconds, so only the records a batch names are read, as files: no process, however
+   * many jobs there are. The timer's full read finds jobs that went away and anything missed.
+   */
   watchJobs(cx) {
     const dir = `${home2()}/.claude/jobs`;
     cx.spawn(async (cx2) => {
       for (;;) {
-        let paths;
+        let ids;
         try {
-          paths = await watchFolder(dir);
+          ids = changedJobs(await watchFolder(dir), dir);
         } catch {
-          return;
+          await new Promise((done) => cx2.timer.after(REWATCH_MS, () => done()));
+          continue;
         }
-        if (touchesState(paths, dir)) this.readJobs(null, cx2);
+        if (ids === null) this.readJobs(null, cx2);
+        else if (ids.length) await this.readChanged(dir, ids, cx2);
       }
     });
   }
+  /** Reads the named jobs' records on this computer and puts them among the ones already known. */
+  async readChanged(dir, ids, cx) {
+    const known = this.jobsBy.get("");
+    if (!known || this.jobsBusy.has("")) {
+      this.readJobs(null, cx);
+      return;
+    }
+    const read = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const text = await readTextFile3(`${dir}/${id}/state.json`);
+          return text == null ? null : parseJob(id, text, null);
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const changed = read.filter((j) => j !== null);
+    if (!changed.length) return;
+    if (this.jobsBusy.has("")) this.jobsAgain.add("");
+    this.jobsBy.set("", mergeJobs(this.jobsBy.get("") ?? known, changed));
+    this.publishJobs(cx);
+  }
   readRemoteJobs(cx) {
     const live = jobMachines();
+    const now = Date.now();
+    const shown = windowShown();
     for (const key of [...this.jobsBy.keys()])
       if (key && !live.includes(key)) {
         this.jobsBy.delete(key);
         this.jobsFails.delete(key);
+        this.jobsSum.delete(key);
+        this.jobsTick.delete(key);
         this.publishJobs(cx);
       }
     for (const m of live) {
@@ -1446,6 +1526,13 @@ var Agents = class extends View {
         f.wait--;
         continue;
       }
+      const tick = (this.jobsTick.get(m) ?? 0) + 1;
+      const known = this.jobsBy.get(m);
+      if (known && !f && tick < remoteEvery(known, now, shown)) {
+        this.jobsTick.set(m, tick);
+        continue;
+      }
+      this.jobsTick.set(m, 0);
       this.readJobs(m, cx, true);
     }
   }
@@ -1464,11 +1551,14 @@ var Agents = class extends View {
       try {
         do {
           this.jobsAgain.delete(key);
-          const jobs = await readJobsOn(machine);
+          const read = await readJobsOn(machine, this.jobsSum.get(key));
           const was = this.jobsFails.get(key);
           const wasLoaded = this.jobsBy.has(key);
-          if (jobs) {
-            this.jobsBy.set(key, jobs);
+          if (read) {
+            if (!read.same) {
+              this.jobsBy.set(key, read.jobs);
+              this.jobsSum.set(key, read.sum);
+            }
             this.jobsFails.delete(key);
           } else if (machine) {
             const fails = (was?.fails ?? 0) + 1;
@@ -1492,13 +1582,12 @@ var Agents = class extends View {
       away: live.filter((m) => this.jobsFails.has(m)),
     };
   }
-  /** Redraws only when a job's state, detail or time changed. */
+  /** Redraws only when a job's state, detail, name or time (by the minute) changed. */
   publishJobs(cx) {
     const jobs = [...this.jobsBy.values()].flat();
-    if (jobsKey(jobs) === jobsKey(this.jobs)) {
-      return false;
-    }
+    const same = jobsKey(jobs) === jobsKey(this.jobs);
     this.jobs = jobs;
+    if (same) return false;
     publishSessions(jobs.map((j) => j.name));
     cx.notify();
     return true;

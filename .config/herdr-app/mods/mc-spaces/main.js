@@ -38,6 +38,7 @@ function spaceAgents() {
 }
 
 // .config/herdr-app/src/shared/sources.ts
+import { window as appWindow } from "herdr";
 var NODES = {
   sidebar: "sidebar",
   spaces: "mc-spaces",
@@ -52,6 +53,9 @@ var KEYS = {
   /** Per source: "space" or "all". */
   scope: (source) => `mc.${source}.scope`,
 };
+function windowShown() {
+  return appWindow()?.visible !== false;
+}
 
 // .config/herdr-app/src/shared/ui.ts
 import { div, image, svg } from "gpui-kit";
@@ -882,6 +886,7 @@ var Spaces = class extends View {
     this.listing = false;
     this.down = /* @__PURE__ */ new Map();
     this.loadingGit = /* @__PURE__ */ new Set();
+    this.missed = false;
     this.refreshMachines(cx);
     cx.timer.every(3e4, (cx2) => this.refreshMachines(cx2));
     cx.timer.after(800, (cx2) => this.refreshGit(cx2));
@@ -948,6 +953,11 @@ var Spaces = class extends View {
    */
   refreshGit(cx) {
     if (this.reading || this.spacesFolded()) return;
+    if (!windowShown()) {
+      this.missed = true;
+      return;
+    }
+    this.missed = false;
     this.reading = true;
     cx.spawn(async (cx2) => {
       const list = checkouts(spaces(), panes());
@@ -1101,6 +1111,10 @@ var Spaces = class extends View {
   }
   refreshMachines(cx) {
     if (this.listing) return;
+    if (!windowShown()) {
+      this.missed = true;
+      return;
+    }
     this.listing = true;
     cx.spawn(async (cx2) => {
       try {
@@ -1337,7 +1351,12 @@ var Spaces = class extends View {
         ),
       );
   }
-  render() {
+  render(cx) {
+    if (this.missed && windowShown()) {
+      this.missed = false;
+      this.refreshMachines(cx);
+      this.refreshGit(cx);
+    }
     const t = theme2();
     const all = spaces();
     const root = layout();
@@ -1380,16 +1399,16 @@ var Spaces = class extends View {
       .min_h(0)
       .bg(t.chrome)
       .text_size(TEXT.sm)
-      .on_size_change((size, cx) => {
+      .on_size_change((size, cx2) => {
         if (Math.abs(size.height - this.height) >= 1) {
           this.height = size.height;
-          cx.notify();
+          cx2.notify();
         }
       })
-      .on_mouse_up("left", (_e, cx) => {
+      .on_mouse_up("left", (_e, cx2) => {
         this.pressed = null;
         this.over = null;
-        cx.notify();
+        cx2.notify();
       })
       .child(
         div2()
@@ -1399,9 +1418,9 @@ var Spaces = class extends View {
             groupLabel("spaces-header", "Spaces", {
               count: all.length,
               open,
-              onToggle: (cx) => {
+              onToggle: (cx2) => {
                 setShared2(KEYS.spacesFolded, open);
-                if (!open) cx.timer.after(50, (cx2) => this.refreshGit(cx2));
+                if (!open) cx2.timer.after(50, (cx3) => this.refreshGit(cx3));
               },
               trailing: [
                 button("space-new", {

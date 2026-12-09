@@ -51,6 +51,7 @@ const space = (id: string, name: string, machine: string | null, tabs: string[])
 });
 const pane = (terminal: string, tabId: string, title: string, program = claude): PaneInfo => ({
   pane: `p-${terminal}`,
+  name: null,
   terminal,
   tab: tabId,
   title,

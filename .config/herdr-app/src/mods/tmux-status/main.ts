@@ -1,9 +1,10 @@
 // The tmux status-right from ~/.config/tmux/tmux.conf, at the right of the top bar: zoom flag,
-// cpu / temperature (°F) / battery (read from /proc and /sys every 5 s) and the clock ("%a %b %d %H:%M").
+// cpu / temperature (°F) / battery (read from /proc and /sys every 10 s, not while the window is hidden) and the clock ("%a %b %d %H:%M").
 
 import { div, View, type Cx, type El } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, readTextFile, theme } from "herdr";
+import { windowShown } from "../../shared/sources.ts";
 import { badge, ICON, icon, MONO, TEXT, type IconName } from "../../shared/ui.ts";
 import {
   batteryIcon,
@@ -30,6 +31,8 @@ export default class TmuxStatus extends View {
   /** The temperature file once found (a hwmon chip, else thermal_zone0); "" when there is none. */
   declare tempFile: string | undefined;
   declare batteryDir: string | undefined;
+  /** A refresh was skipped while the window was hidden: render catches up. */
+  declare missed: boolean;
 
   init(_props: unknown, cx: Cx): void {
     this.stats = null;
@@ -38,10 +41,12 @@ export default class TmuxStatus extends View {
     this.cpu = null;
     this.tempFile = undefined;
     this.batteryDir = undefined;
+    this.missed = false;
     this.refresh(cx);
     // The first CPU reading needs two samples: take the second soon, then poll gently.
     cx.timer.after(1500, (cx) => this.refresh(cx));
-    cx.timer.every(5000, (cx) => this.refresh(cx));
+    // Every reading redraws the whole window, and the load changes on nearly every one.
+    cx.timer.every(10000, (cx) => this.refresh(cx));
   }
 
   async read(path: string): Promise<string | null> {
@@ -91,6 +96,11 @@ export default class TmuxStatus extends View {
   }
 
   refresh(cx: Cx): void {
+    if (!windowShown()) {
+      this.missed = true;
+      return;
+    }
+    this.missed = false;
     const now = clock(new Date());
     if (now !== this.now) {
       this.now = now;
@@ -124,7 +134,8 @@ export default class TmuxStatus extends View {
       .child(div().font_family(MONO).text_color(color).child(value));
   }
 
-  render(): El {
+  render(cx: Cx): El {
+    if (this.missed && windowShown()) this.refresh(cx);
     const t = theme();
     const zoomed = panes().some((p) => p.focused && p.zoomed);
     const s = this.stats;

@@ -27,7 +27,7 @@ import {
   type Status,
 } from "herdr";
 import { spaceAgents, urgent, type SpaceAgents } from "../../shared/space-agents.ts";
-import { KEYS, NODES } from "../../shared/sources.ts";
+import { KEYS, NODES, windowShown } from "../../shared/sources.ts";
 import {
   avatar,
   button,
@@ -131,6 +131,8 @@ export default class Spaces extends View {
   declare down: Map<string, { failures: number; until: number }>;
   /** Machines whose git state is being read for the first time (a spinner in their header). */
   declare loadingGit: Set<string>;
+  /** A read was skipped while the window was hidden: render catches up. */
+  declare missed: boolean;
 
   init(_props: unknown, cx: Cx): void {
     this.search = InputState.new({ placeholder: "Find a space" });
@@ -149,6 +151,7 @@ export default class Spaces extends View {
     this.listing = false;
     this.down = new Map();
     this.loadingGit = new Set();
+    this.missed = false;
     this.refreshMachines(cx);
     cx.timer.every(30000, (cx) => this.refreshMachines(cx));
     cx.timer.after(800, (cx) => this.refreshGit(cx));
@@ -223,6 +226,12 @@ export default class Spaces extends View {
    */
   refreshGit(cx: Cx): void {
     if (this.reading || this.spacesFolded()) return;
+    // Hidden window: wait, and read as soon as it shows again (render).
+    if (!windowShown()) {
+      this.missed = true;
+      return;
+    }
+    this.missed = false;
     this.reading = true;
     cx.spawn(async (cx) => {
       const list = checkouts(spaces(), panes());
@@ -383,6 +392,10 @@ export default class Spaces extends View {
 
   refreshMachines(cx: Cx): void {
     if (this.listing) return;
+    if (!windowShown()) {
+      this.missed = true;
+      return;
+    }
     this.listing = true;
     cx.spawn(async (cx) => {
       try {
@@ -641,7 +654,12 @@ export default class Spaces extends View {
       );
   }
 
-  render(): El {
+  render(cx: Cx): El {
+    if (this.missed && windowShown()) {
+      this.missed = false;
+      this.refreshMachines(cx);
+      this.refreshGit(cx);
+    }
     const t = theme();
     const all = spaces();
     const root = layout();

@@ -1,6 +1,7 @@
 // The side panel's sources, in strip order. Each is a child of the layout's `panel-body`
 // stack; the tab bar and the panel's navigation strip both draw them from this list.
 
+import { window as appWindow } from "herdr";
 import type { IconName } from "./icon-data.ts";
 
 export interface Source {
@@ -40,3 +41,12 @@ export const KEYS = {
   /** Per source: "space" or "all". */
   scope: (source: string) => `mc.${source}.scope`,
 } as const;
+
+/**
+ * Whether the window is on screen (true when there is none to ask, as in `herdr-app check`).
+ * Timers keep running while it is hidden: check this in one to skip work nobody can see, and
+ * catch up from `render`, which runs again when the window comes back.
+ */
+export function windowShown(): boolean {
+  return appWindow()?.visible !== false;
+}

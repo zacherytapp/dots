@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PaneInfo, Program, SpaceInfo } from "herdr";
 import {
+  changedJobs,
   jobStatus,
   jobsKey,
+  mergeJobs,
   matchJob,
   parseJobs,
+  parseRead,
+  remoteEvery,
   skipAfterFailures,
-  touchesState,
   type Job,
 } from "./jobs-model.ts";
 import { buildModel, liveStatus, titleMark } from "./model.ts";
@@ -121,6 +124,7 @@ test("an agent pane takes its job's state and detail; unmatched open jobs are li
   };
   const pane: PaneInfo = {
     pane: "p1",
+    name: null,
     terminal: "t1",
     tab: "tb1",
     title: "✳ Fix login",
@@ -201,6 +205,7 @@ test("a new untitled pane can't take the job of a named pane in the same folder"
   };
   const pane = (terminal: string, tabId: string, title: string): PaneInfo => ({
     pane: `p-${terminal}`,
+    name: null,
     terminal,
     tab: tabId,
     title,
@@ -317,6 +322,7 @@ test("a pane in a parent folder with a renamed tab takes its job and reads its s
   };
   const pane: PaneInfo = {
     pane: "p1",
+    name: null,
     terminal: "t16",
     tab: "tb1",
     title: "◐ agent-status",
@@ -355,14 +361,41 @@ test("a pane in a parent folder with a renamed tab takes its job and reads its s
   assert.equal(model.total, 1, "the job isn't listed again as a background job");
 });
 
-test("only a job's state.json (or a full refresh) triggers a read", () => {
+test("changedJobs names the jobs whose state.json changed, or null for a full refresh", () => {
   const root = "/home/zakk/.claude/jobs";
-  assert.equal(touchesState([`${root}/e51f03bd/state.json`], root), true);
-  assert.equal(
-    touchesState([`${root}/e51f03bd/tmp/out.log`, `${root}/x/timeline.jsonl`], root),
-    false,
+  assert.deepEqual(
+    changedJobs([`${root}/e51f03bd/state.json`, `${root}/e51f03bd/state.json`], root),
+    ["e51f03bd"],
   );
-  assert.equal(touchesState([`${root}/`], root), true);
+  assert.deepEqual(
+    changedJobs(
+      [
+        `${root}/e51f03bd/tmp/out.log`,
+        `${root}/x/timeline.jsonl`,
+        `${root}/x/tmp/repo/state.json`,
+        `${root}/x/state.json.tmp.d8fb96fb`,
+      ],
+      root,
+    ),
+    [],
+  );
+  assert.equal(changedJobs([`${root}/a/state.json`, `${root}/`], root), null);
+});
+
+test("mergeJobs replaces a job by id and adds a new one", () => {
+  const job = (id: string, state: string) => parseJobs(`\x1e${id}\n{"state":"${state}"}`, null)[0];
+  const merged = mergeJobs(
+    [job("a", "working"), job("b", "done")],
+    [job("a", "blocked"), job("c", "working")],
+  );
+  assert.deepEqual(
+    merged.map((j) => [j.id, j.state]),
+    [
+      ["a", "blocked"],
+      ["b", "done"],
+      ["c", "working"],
+    ],
+  );
 });
 
 test("skipAfterFailures backs off and caps", () => {
@@ -379,4 +412,40 @@ test("jobsKey changes only with visible job fields", () => {
   );
   assert.equal(jobsKey(j), jobsKey(structuredClone(j)));
   assert.notEqual(jobsKey(j), jobsKey([{ ...j[0], state: "blocked" }]));
+  // A working job's heartbeat moves only the time: no redraw within the minute.
+  assert.equal(jobsKey(j), jobsKey([{ ...j[0], updated: j[0].updated + 5000 }]));
+  assert.notEqual(jobsKey(j), jobsKey([{ ...j[0], updated: j[0].updated + 60000 }]));
+});
+
+test("parseRead tells an unchanged machine from new records", () => {
+  assert.deepEqual(parseRead("\x1dsame\n", null), { same: true });
+  const read = parseRead(
+    '\x1d123 456\n\x1ea\n{\n  "state": "working",\n  "name": "n"\n}\n\x1eb\n{"state":"done"}\n',
+    "box",
+  );
+  assert.equal(read.same, false);
+  if (read.same) return;
+  assert.equal(read.sum, "123 456");
+  assert.deepEqual(
+    read.jobs.map((j) => [j.id, j.state, j.machine]),
+    [
+      ["a", "working", "box"],
+      ["b", "done", "box"],
+    ],
+  );
+  // No jobs folder, or nothing in it: no jobs, and no checksum to send back.
+  assert.deepEqual(parseRead("", null), { same: false, sum: "", jobs: [] });
+});
+
+test("remoteEvery reads a busy machine every tick and a quiet or unseen one less often", () => {
+  const now = Date.parse("2026-01-01T00:00:10Z");
+  const job = (state: string) =>
+    parseJobs(`\x1ea\n{"state":"${state}","updatedAt":"2026-01-01T00:00:00Z"}`, "box");
+  assert.equal(remoteEvery(job("working"), now, true), 1);
+  assert.equal(remoteEvery(job("blocked"), now, true), 1);
+  assert.equal(remoteEvery(job("done"), now, true), 5);
+  assert.equal(remoteEvery([], now, true), 5);
+  assert.equal(remoteEvery(job("working"), now, false), 5);
+  // Left "working" for hours: it died, so it no longer earns the fast rate.
+  assert.equal(remoteEvery(job("working"), now + 2 * 3600000, true), 5);
 });

@@ -31,6 +31,7 @@ const tab = (over: Partial<TabInfo> = {}): TabInfo => ({
 });
 const pane = (over: Partial<PaneInfo>): PaneInfo => ({
   pane: "p1",
+  name: null,
   terminal: "t1",
   tab: "tb1",
   title: "",

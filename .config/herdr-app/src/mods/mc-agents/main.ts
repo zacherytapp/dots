@@ -14,6 +14,7 @@ import {
   notify,
   panes,
   playSound,
+  readTextFile,
   run,
   setAgentOrder,
   setShared,
@@ -23,7 +24,7 @@ import {
   theme,
   watchFolder,
 } from "herdr";
-import { KEYS, NODES } from "../../shared/sources.ts";
+import { KEYS, NODES, windowShown } from "../../shared/sources.ts";
 import { findTab, publishSessions } from "../../shared/launch.ts";
 import { spaceFolders } from "../../shared/repo.ts";
 import { countBySpace, publishSpaceAgents } from "../../shared/space-agents.ts";
@@ -47,7 +48,15 @@ import {
 import { compactNumber, duration, findNode, parseJson, stepIn } from "../../shared/util.ts";
 import { readContexts } from "./context.ts";
 import { jobMachines, readJobsOn } from "./jobs.ts";
-import { jobsKey, skipAfterFailures, touchesState, type Job } from "./jobs-model.ts";
+import {
+  changedJobs,
+  jobsKey,
+  mergeJobs,
+  parseJob,
+  remoteEvery,
+  skipAfterFailures,
+  type Job,
+} from "./jobs-model.ts";
 import {
   buildModel,
   RANK,
@@ -64,9 +73,14 @@ import { contextKey, sameReadings, shortModel, type Reading } from "./usage.ts";
 
 const narrow = (): boolean => (findNode(layout(), NODES.sidebar)?.size?.px ?? Infinity) < 160;
 
-/** How often other machines' jobs are read; this computer's are watched (and read every 15 s). */
+/**
+ * How often other machines' jobs are looked at; one with nothing working or waiting is read only
+ * every few looks (see remoteEvery). This computer's are watched (and read every 15 s).
+ */
 const REMOTE_JOBS_MS = 3000;
 const LOCAL_JOBS_MS = 15000;
+/** How long to wait before watching this computer's jobs again after the watch was refused. */
+const REWATCH_MS = 60000;
 
 /** Groups folded until you open them: there can be dozens of these. */
 const FOLDED_AT_FIRST = ["jobs-stopped", "jobs-old"];
@@ -109,6 +123,10 @@ export default class Agents extends View {
   declare jobsAgain: Set<string>;
   /** Machines whose last read failed: consecutive failures, and polls still to skip. */
   declare jobsFails: Map<string, { fails: number; wait: number }>;
+  /** Each machine's checksum of its last read, so an unchanged one answers "same". */
+  declare jobsSum: Map<string, string>;
+  /** Remote polls skipped since each machine's last read. */
+  declare jobsTick: Map<string, number>;
   /** What the last context read was made from (see contextKey), and when. */
   declare contextSeen: { key: string; at: number };
   /** The panes' state signals as last drawn (see liveKey). */
@@ -140,6 +158,8 @@ export default class Agents extends View {
     this.jobsBusy = new Set();
     this.jobsAgain = new Set();
     this.jobsFails = new Map();
+    this.jobsSum = new Map();
+    this.jobsTick = new Map();
     this.contextSeen = { key: "", at: 0 };
     this.lastStatus = null;
     this.finished = new Set();
@@ -192,7 +212,8 @@ export default class Agents extends View {
   }
 
   readContext(cx: Cx): void {
-    if (this.reading || !this.open()) return;
+    // Nobody can see the numbers while the window is hidden.
+    if (this.reading || !this.open() || !windowShown()) return;
     const rows = this.rows.filter((r) => r.depth === 0);
     // Nothing new in any session's job record and nobody working: the files haven't grown.
     const key = contextKey(rows);
@@ -214,28 +235,65 @@ export default class Agents extends View {
     });
   }
 
-  /** Reads this computer's jobs the moment Claude Code writes one (state.json). */
+  /**
+   * Follows this computer's jobs as Claude Code writes them. A working job rewrites its record
+   * every few seconds, so only the records a batch names are read, as files: no process, however
+   * many jobs there are. The timer's full read finds jobs that went away and anything missed.
+   */
   watchJobs(cx: Cx): void {
     const dir = `${home()}/.claude/jobs`;
     cx.spawn(async (cx) => {
       for (;;) {
-        let paths: string[];
+        let ids: string[] | null;
         try {
-          paths = await watchFolder(dir);
+          ids = changedJobs(await watchFolder(dir), dir);
         } catch {
-          return; // no jobs folder (yet), or the watch is refused: the timer reads it
+          // No jobs folder (yet), or the watch is refused: the timer reads it; try again later.
+          await new Promise<void>((done) => cx.timer.after(REWATCH_MS, () => done()));
+          continue;
         }
-        if (touchesState(paths, dir)) this.readJobs(null, cx);
+        if (ids === null) this.readJobs(null, cx);
+        else if (ids.length) await this.readChanged(dir, ids, cx);
       }
     });
   }
 
+  /** Reads the named jobs' records on this computer and puts them among the ones already known. */
+  async readChanged(dir: string, ids: string[], cx: Cx): Promise<void> {
+    const known = this.jobsBy.get("");
+    // Before the first full read, or during one (its answer may be older than this change).
+    if (!known || this.jobsBusy.has("")) {
+      this.readJobs(null, cx);
+      return;
+    }
+    const read = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const text = await readTextFile(`${dir}/${id}/state.json`);
+          return text == null ? null : parseJob(id, text, null);
+        } catch {
+          return null; // gone again: the full read drops it
+        }
+      }),
+    );
+    const changed = read.filter((j): j is Job => j !== null);
+    if (!changed.length) return;
+    // A full read that started meanwhile runs once more, rather than undo this.
+    if (this.jobsBusy.has("")) this.jobsAgain.add("");
+    this.jobsBy.set("", mergeJobs(this.jobsBy.get("") ?? known, changed));
+    this.publishJobs(cx);
+  }
+
   readRemoteJobs(cx: Cx): void {
     const live = jobMachines();
+    const now = Date.now();
+    const shown = windowShown();
     for (const key of [...this.jobsBy.keys()])
       if (key && !live.includes(key)) {
         this.jobsBy.delete(key);
         this.jobsFails.delete(key);
+        this.jobsSum.delete(key);
+        this.jobsTick.delete(key);
         this.publishJobs(cx);
       }
     for (const m of live) {
@@ -245,6 +303,14 @@ export default class Agents extends View {
         f.wait--;
         continue;
       }
+      // A machine with nothing going on (or a window nobody sees) is read less often.
+      const tick = (this.jobsTick.get(m) ?? 0) + 1;
+      const known = this.jobsBy.get(m);
+      if (known && !f && tick < remoteEvery(known, now, shown)) {
+        this.jobsTick.set(m, tick);
+        continue;
+      }
+      this.jobsTick.set(m, 0);
       this.readJobs(m, cx, true);
     }
   }
@@ -264,11 +330,14 @@ export default class Agents extends View {
       try {
         do {
           this.jobsAgain.delete(key);
-          const jobs = await readJobsOn(machine);
+          const read = await readJobsOn(machine, this.jobsSum.get(key));
           const was = this.jobsFails.get(key);
           const wasLoaded = this.jobsBy.has(key);
-          if (jobs) {
-            this.jobsBy.set(key, jobs);
+          if (read) {
+            if (!read.same) {
+              this.jobsBy.set(key, read.jobs);
+              this.jobsSum.set(key, read.sum);
+            }
             this.jobsFails.delete(key);
           } else if (machine) {
             // Keep the jobs last seen; mark the machine so the list can say it is away.
@@ -295,14 +364,14 @@ export default class Agents extends View {
     };
   }
 
-  /** Redraws only when a job's state, detail or time changed. */
+  /** Redraws only when a job's state, detail, name or time (by the minute) changed. */
   publishJobs(cx: Cx): boolean {
     const jobs = [...this.jobsBy.values()].flat();
-    if (jobsKey(jobs) === jobsKey(this.jobs)) {
-      // A machine just finishing its first read still changes what the list shows.
-      return false;
-    }
+    const same = jobsKey(jobs) === jobsKey(this.jobs);
+    // Kept either way, so the next redraw has the exact times.
     this.jobs = jobs;
+    // A machine just finishing its first read still changes what the list shows: the caller's.
+    if (same) return false;
     // The issue and pull request buttons light up while their session exists.
     publishSessions(jobs.map((j) => j.name));
     cx.notify();
@@ -672,7 +741,7 @@ export default class Agents extends View {
     this.drawnKey = this.liveKey(paneList);
     const { model, full } = this.models({
       agents: agents(),
-      terminals: terminals() as TerminalRecord[],
+      terminals: terminals() as unknown as TerminalRecord[],
       spaces: spaceList,
       panes: paneList,
       mode,

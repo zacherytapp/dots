@@ -4,6 +4,12 @@ import { div as div2, View } from "gpui-kit";
 import { h_flex as h_flex2 } from "gpui-base";
 import { panes, readTextFile as readTextFile2, theme as theme2 } from "herdr";
 
+// .config/herdr-app/src/shared/sources.ts
+import { window as appWindow } from "herdr";
+function windowShown() {
+  return appWindow()?.visible !== false;
+}
+
 // .config/herdr-app/src/shared/ui.ts
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, Input } from "gpui-base";
@@ -474,9 +480,10 @@ var TmuxStatus = class extends View {
     this.cpu = null;
     this.tempFile = void 0;
     this.batteryDir = void 0;
+    this.missed = false;
     this.refresh(cx);
     cx.timer.after(1500, (cx2) => this.refresh(cx2));
-    cx.timer.every(5e3, (cx2) => this.refresh(cx2));
+    cx.timer.every(1e4, (cx2) => this.refresh(cx2));
   }
   async read(path) {
     try {
@@ -521,6 +528,11 @@ var TmuxStatus = class extends View {
     return readout(cpu, fahrenheit(temp), capacity, status);
   }
   refresh(cx) {
+    if (!windowShown()) {
+      this.missed = true;
+      return;
+    }
+    this.missed = false;
     const now = clock(/* @__PURE__ */ new Date());
     if (now !== this.now) {
       this.now = now;
@@ -551,7 +563,8 @@ var TmuxStatus = class extends View {
       .child(icon(name, ICON.sm, muted))
       .child(div2().font_family(MONO).text_color(color).child(value));
   }
-  render() {
+  render(cx) {
+    if (this.missed && windowShown()) this.refresh(cx);
     const t = theme2();
     const zoomed = panes().some((p) => p.focused && p.zoomed);
     const s = this.stats;

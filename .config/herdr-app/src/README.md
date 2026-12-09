@@ -106,8 +106,10 @@ from two live sources. Its terminal title changes the instant a turn starts or e
 record (`~/.claude/jobs/<id>/state.json` on that machine) alone knows it is waiting for you
 (`blocked`: a permission prompt keeps the spinner going), so that wins; it also gives the current
 activity and the session. With no mark in the title, the job decides. This computer's job
-records are watched, so a change shows at once; other machines' are read every 3 s, each on its
-own. A pane is matched to its job by the session name in its terminal title (not a tab name you
+records are watched, so a change shows at once (only the changed record is read, as a file);
+other machines' are read each on its own, every 3 s while a job there is working or waiting for
+you and every 15 s otherwise or while the window is hidden. A read sends the records only when
+they changed since the last one. A pane is matched to its job by the session name in its terminal title (not a tab name you
 gave it), in the same folder or one inside the other; the only open job in a folder goes to a
 pane only when it is the only unmatched pane there.
 

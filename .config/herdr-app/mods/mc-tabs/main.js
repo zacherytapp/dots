@@ -18,6 +18,7 @@ import {
 } from "herdr";
 
 // .config/herdr-app/src/shared/sources.ts
+import { window as appWindow } from "herdr";
 var SOURCES = [
   { id: "files", label: "Files", short: "Files", icon: "files" },
   { id: "changes", label: "Changes", short: "Changes", icon: "file-diff" },
