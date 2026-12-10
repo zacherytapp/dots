@@ -115,6 +115,7 @@
     "implement": "user-invocable-only",
     "implement-pr-fixes": "user-invocable-only",
     "merge-pr-into-main": "user-invocable-only",
+    "code-review": "off",
     "review-code": "off",
     "review-issue": "off",
     "sf-docs": "off",
