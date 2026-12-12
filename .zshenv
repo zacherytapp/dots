@@ -5,6 +5,11 @@ export VISUAL=nvim
 export SUDO_EDITOR=nvim
 export MANPAGER='nvim +Man!'
 
+# pi copies via wl-copy when WAYLAND_DISPLAY is set, so on a remote herdr machine its
+# selection lands on the remote clipboard. Also emitting OSC 52 lets herdr forward it
+# to the attached client's terminal (and is harmless locally).
+export PI_CLIPBOARD_OSC52=1
+
 # Tailscale SSH skips pam_systemd, so remote commands (e.g. waypipe server) lack the runtime dir.
 [[ -z $XDG_RUNTIME_DIR && -d /run/user/$UID ]] && export XDG_RUNTIME_DIR=/run/user/$UID
 
