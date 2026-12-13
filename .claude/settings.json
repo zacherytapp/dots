@@ -398,7 +398,8 @@
   },
   "enabledPlugins": {
     "mattpocock-skills@claude-plugins-official": true,
-    "plannotator@plannotator": false
+    "plannotator@plannotator": false,
+    "homelab-core@homelab": true
   },
   "extraKnownMarketplaces": {
     "claude-plugins-official": {
@@ -412,6 +413,14 @@
         "source": "github",
         "repo": "backnotprop/plannotator"
       }
+    },
+    "homelab": {
+      "source": {
+        "source": "git",
+        "url": "https://forgejo.abyssus.me/zakk/claude-marketplace.git",
+        "ref": "main"
+      },
+      "autoUpdate": true
     }
   },
   "alwaysThinkingEnabled": true,
