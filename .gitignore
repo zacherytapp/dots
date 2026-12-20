@@ -33,6 +33,6 @@ __pycache__/
 .worktree/
 .worktrees/
 
-# Agent scratch space (see ~/.claude/rules/file-organization.md)
+# Agent scratch space (see ~/.claude/rules/core-rules.md)
 /tmp/
 /.tmp/
