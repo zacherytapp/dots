@@ -138,6 +138,7 @@ export function findBypass(command: string): string | null {
       const t = tokens[i]!;
       if (t === "-c" && /^core\.hookspath=/i.test(tokens[i + 1] ?? ""))
         hooksOverride = `-c ${tokens[i + 1]}`;
+      if (/^(?:-c|--config-env=)core\.hookspath=/i.test(t)) hooksOverride = t;
       i += GLOBAL_WITH_ARG.has(t) ? 2 : 1;
     }
     const sub = tokens[i];

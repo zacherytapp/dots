@@ -12,6 +12,8 @@ describe("blocks hook bypasses", () => {
     "git merge --no-verify feature",
     "git -C repo commit --no-verify -m x",
     "git -c core.hooksPath=/dev/null commit -m x",
+    "git -ccore.hooksPath=/dev/null commit",
+    "git --config-env=core.hooksPath=EMPTY push",
     "HUSKY=0 git commit -m x",
     "SKIP=eslint git commit -m x",
     "/usr/bin/git commit -n -m x",
