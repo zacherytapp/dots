@@ -101,7 +101,6 @@
   "model": "opus",
   "disableClaudeAiConnectors": true,
   "skillOverrides": {
-    "find-skills": "off",
     "plannotator": "off",
     "plannotator-compound": "off",
     "plannotator-last": "off",

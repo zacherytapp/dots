@@ -1,49 +1,67 @@
 ---
 name: review-code
-description: Runs Matt Pocock's two-axis code-review with a stricter design bar, then posts the findings as a PR comment or, without a PR, writes them to a Markdown file in the repo. Use when the user wants a branch, PR, or work in progress reviewed with the findings recorded.
+description: Reviews a diff, branch or pull request for correctness, simplicity, architecture, security and performance, and reports findings by severity. Use when the user wants a change reviewed before merge, or another skill needs review findings for a PR.
 disable-model-invocation: true
 ---
 
 # review-code
 
-Read `~/.agents/skills/code-review/SKILL.md` by path (in Claude Code the bare name `code-review` resolves to the built-in review) and follow it, with two additions: the design bar below, then recording the report.
+Approve a change that clearly improves code health and follows the project's conventions, even when you would have written it differently. Zero findings is a valid result; never invent one.
 
-## 1. Add the design bar
+## 1. Understand the change
 
-Paste the design bar into the Standards sub-agent prompt beside the smell baseline, point it at `~/.agents/skills/codebase-design/SKILL.md` for the deep-module vocabulary and deletion test, and raise its word cap to 600.
+- Fix the range: the fixed point the caller gave, else the merge-base with the default branch. Review `git diff <fixed-point>...HEAD` plus uncommitted work when asked.
+- Read the spec: the linked issue, PR description or the user's task. Read the project's standards (`AGENTS.md`, `CODING_STANDARDS.md`) and hold the change to them.
+- Before running anything, check that `git status --short` is empty and `HEAD` is the reviewed commit, so evidence describes the change and not stray edits. Name the reviewed ref in the report.
 
-### Design bar
+## 2. Read the tests first
 
-Judge the design, not just whether the code works, and be ambitious about structural simplification. Flag:
+Check that tests exist, assert behavior instead of implementation, and cover the edge cases. A bug fix needs a regression test.
 
-- **File growth**: a PR that takes a file from under 1,000 lines to over 1,000 is a blocker unless it states a strong reason; any touched file over 500 lines is a smell. Compare `git show <fixed-point>:<path> | wc -l` with the working copy.
-- **Spaghetti growth**: flags, branches and special cases bolted onto existing code instead of fitting its design.
-- **Duplication beyond the diff**: for every new function, type or helper, search the whole repo for an existing implementation. A near-duplicate is a blocker; also flag existing code, in or out of the diff, that should be refactored onto a shared implementation.
-- **Loose types and boundaries**: `any`, unchecked casts, magic strings and numbers, and untyped data crossing a module boundary.
-- **Shallow modules**: layers that fail the deletion test.
+Prove that they would catch a regression: invert one condition the change adds, run the suite, then restore the file. A mutation that stays green is a finding that names the missing test case.
 
-Pair each finding with the boldest remedy that fits, such as deleting a layer, splitting a file, extracting a typed model or dispatcher, or reusing the canonical helper.
+## 3. Review on five axes
 
-## 2. Add the project's review rules
+Read the whole diff, and the callers and callees it touches.
 
-If the project has a coding-standards doc (`CODING_STANDARDS.md` or the one `AGENTS.md` names), read it and give its review sections to the Standards sub-agent. Apply these defaults where it is silent:
+- **Correctness**: matches the spec; handles null, empty and boundary values; handles error paths; no off-by-one, race or inconsistent state.
+- **Simplicity**: descriptive names; straightforward control flow; no clever tricks, speculative abstractions or dead code (unused variables, compatibility shims, `// removed` comments). Ask whether far fewer lines would do. A conditional bolted onto an unrelated flow, or repeated conditionals on one shape, is a design smell, not a nit.
+- **Architecture**: follows existing patterns or justifies the new one; reuses the canonical helper instead of a near-duplicate (search the repo for each new function and type); keeps feature logic out of shared modules; keeps dependencies acyclic; makes type boundaries explicit instead of `any`, casts and silent fallbacks. A refactor must reduce the concepts a reader holds, not relocate them. A file pushed past about 1,000 lines should be decomposed first.
+- **Security**: find each point where the diff takes in a value an outsider wrote (requests, uploads, webhooks, API and LLM responses, files, logs, process arguments, job payloads) and trace it to where it is used.
+  - Input is validated server-side at the boundary; no SQL, shell command, `eval` or raw HTML is built from it.
+  - Each request checks that the caller may act on that specific resource, not only that they are logged in.
+  - No secrets in code, logs or responses; errors expose no stack traces or internals; sensitive fields are stripped.
+  - Session cookies are `httpOnly`, `secure` and `sameSite`; CORS has no wildcard with credentials; auth endpoints are rate limited.
+  - A server-side fetch of a user-influenced URL allowlists the host and rejects private addresses and redirects.
+  - A delete, move or overwrite of a derived path resolves symlinks and confirms an allowlisted root and ownership first.
+  - LLM output is validated before it reaches a query, shell, DOM or file path, and permissions are enforced in code, not in the prompt.
+  - New personal data has a stated purpose, a retention limit and a deletion path, and stays out of telemetry.
+- **Performance**: no N+1 queries, unbounded loops or fetches, missing pagination, blocking calls on hot paths or needless re-renders.
 
-- **Severity.** Blocker: a security or authorization defect, behavior that contradicts or omits the spec, or a violation of a documented hard rule. Nit: everything else. Duplication blocks only at three or more copies, or when the PR copies a helper it introduces.
-- **Follow-up rounds.** Review only files changed since the last reviewed commit and run the project's lint on the whole tree. Raise unchanged code only for security or spec defects. Check a remedy against what earlier rounds asked and the author accepted before stating it.
-- **Extract-then-sweep.** A PR that extracts a helper converts every call site of the old shape. Report leftovers once, as one finding listing every site.
-- **Glossary.** A checker that owns words (a glossary lint) owns them: raise a word it deliberately ignores only for meaning, never as a word finding. Flag an allow-list entry that suppresses more than the string it names.
-- **Stale branch.** When the branch lacks steering or checks that exist on the base, report "merge main" once and skip the findings the missing check would have produced. Find out with `git diff --name-only <merge-base> <base>` over the standards, glossary, lint config and checker paths.
-- **Large diffs.** Read the whole diff; past roughly 3,000 changed lines, run one Standards review per top-level area.
+For a new or upgraded dependency, check that the existing stack can't do the job, read the changelog and the lockfile diff, and expect one dependency per change. Check the package's ownership, age and name for typosquatting, and flag any newly approved install script or forced audit fix.
 
-## 3. Record the findings
+## 4. Verify and rank the findings
 
-1. **Write the body** to `.tmp/`: a `## Code review: <branch>` heading, a `Reviewed <fixed-point>...<head-sha>` line, then the report as produced. Tag each finding **blocker** (a documented-standard violation, a spec failure, or a design-bar blocker) or **nit** (any other smell or judgement call), without merging or reranking the axes.
-2. **Write inline comments** to `.tmp/` as a JSON array of `{"path", "body", "new_position"}`, one per finding on a line the diff adds or changes, `new_position` being that line in the head file. Findings on other lines live only in the body, which keeps every finding either way.
-3. **Post it on the PR** through [pr-host](../pr-host/SKILL.md), with `--request-changes` when any finding is a blocker, and tell the user its `as`, `url` and any fallback `reason`:
+Check each finding against the callers, guards and tests that reach the code, and drop it when they rule it out. Mark defects already in the base as pre-existing, apart from regressions.
 
-   ```bash
-   node ~/.agents/skills/pr-host/scripts/pr.ts review ${PR:+"$PR"} --marker review-code:review \
-     --body-file "$BODY" --comments-file "$INLINE" [--request-changes]
-   ```
+Tag each finding:
 
-4. **Without a PR**, or with neither a CLI login nor an MCP server for the host, save the body to `docs/reviews/<date>-<branch-slug>.md`, leave it uncommitted, and give the user its path.
+- **blocker**: a security or authorization defect, data loss, broken or missing spec behavior, a violated documented rule, or a change that makes the structure actively worse.
+- **nit**: everything else, including style, optional simplifications and judgement calls.
+
+Give every finding a `path:line`, a concrete failure or cost (quantified when you can), and the remedy. For structural findings name the move, preferring the one that removes pieces: replace a conditional chain with a typed model or dispatcher, collapse duplicate branches, separate orchestration from business logic, move feature logic to its owning module, delete a pass-through wrapper, or split a file.
+
+Order by leverage: correctness and security, then structure, then the rest. A few high-conviction findings beat a long list. State real problems plainly without softening them, and comment on the code, not the author.
+
+## 5. Report
+
+Write a `## Code review: <branch>` heading, a `Reviewed <fixed-point>...<head-sha>` line, a verdict (**approve** or **request changes**, the latter when any blocker stands), then one list item per finding that begins `**blocker**` or `**nit**`. Add the tests and probes you ran with their results.
+
+For a PR, post the report through [pr-host](../pr-host/SKILL.md) and tell the user its `as` and `url`. Write the body to `.tmp/`, and optionally inline comments as a JSON array of `{"path", "body", "new_position"}` for findings on lines the diff adds or changes:
+
+```bash
+node ~/.agents/skills/pr-host/scripts/pr.ts review ${PR:+"$PR"} --marker review-code:review \
+  --body-file "$BODY" [--comments-file "$INLINE"] [--request-changes]
+```
+
+Without a PR, give the report in your reply. Change no code; the author decides what to fix.

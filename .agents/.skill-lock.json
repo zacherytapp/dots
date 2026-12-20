@@ -11,14 +11,14 @@
       "installedAt": "2026-05-09T18:48:12.236Z",
       "updatedAt": "2026-05-09T18:48:12.236Z"
     },
-    "find-skills": {
-      "source": "vercel-labs/skills",
+    "performance-optimization": {
+      "source": "addyosmani/agent-skills",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/vercel-labs/skills.git",
-      "skillPath": "skills/find-skills/SKILL.md",
-      "skillFolderHash": "76a98a285cb0434f3d39e1a873823556330e398b",
-      "installedAt": "2026-11-05T19:16:16.000Z",
-      "updatedAt": "2026-11-05T19:16:16.000Z"
+      "sourceUrl": "https://github.com/addyosmani/agent-skills.git",
+      "skillPath": "skills/performance-optimization/SKILL.md",
+      "skillFolderHash": "c831870d50f898dceef150129045387faf2f4cbc",
+      "installedAt": "2026-12-20T19:58:33.000Z",
+      "updatedAt": "2026-12-20T19:58:33.000Z"
     }
   },
   "dismissed": {

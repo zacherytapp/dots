@@ -5,7 +5,7 @@ node_modules/
 .worktrees/
 
 # Vendored skills: upstream owns their formatting (sources in .agents/.skill-lock.json)
-.agents/skills/find-skills/
+.agents/skills/performance-optimization/
 .agents/skills/write-a-skill/
 
 # Vendored from dwarvesf/claude-guardrails; keep byte-identical to upstream

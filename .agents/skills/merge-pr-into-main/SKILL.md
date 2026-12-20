@@ -22,7 +22,7 @@ Merge the selected PR autonomously. Never create a PR, bypass repository protect
 2. Confirm `base.isDefault` is true and `head.ref` is not the default branch.
 3. Inspect `git status --short` and `git worktree list --porcelain`.
 
-Before deleting any local branch or worktree later, apply the containment check in [project-cleanup](../project-cleanup/SKILL.md) step 7 and skip a worktree holding a fresh `.claude-session` claim.
+Before deleting any local branch or worktree later, check that its work landed: `git merge-base --is-ancestor <tip> <base>` succeeds, `git cherry <base> <tip>` shows no `+`, or this PR merged that tip. Otherwise show `git log --oneline <base>..<tip>` and keep it unless the user accepts the loss. Keep a worktree whose `.claude-session` claim belongs to another session and is under two hours old, and ask about a malformed claim.
 
 ## Validate and merge
 

@@ -9,7 +9,7 @@
 - `skills/` — third-party and local agent skills.
 - `.skill-lock.json` — installation receipt for third-party skills currently on disk, not a desired-state manifest. Local skills are intentionally absent. Run the owning installer to create or refresh receipt hashes; the validator only prunes/checks stale entries.
 - `hooks/` — accidental-use guardrails for common destructive command forms, environment files, and large writes. They are not a security boundary; see `hooks/README.md`.
-- `scripts/validate-skills.ts` — skill validator, run as `pnpm check:skills` from the repo root. It also checks the Claude-only skills that live as real directories in `../.claude/skills/` (`clean-disk`).
+- `scripts/validate-skills.ts` — skill validator, run as `pnpm check:skills` from the repo root. It also checks any Claude-only skills that live as real directories in `../.claude/skills/`.
 
 ## Key rules
 
@@ -24,22 +24,14 @@
 This exhaustive list is checked against skill directories not recorded in `.skill-lock.json`:
 
 - `babysit-pr` — keep GitHub, Forgejo and Gitea pull requests merge-ready
-- `deslop` — remove AI-generated slop from diffs
 - `file-pr` — create clear pull requests with the correct host CLI
-- `implement-pr-fixes` — apply PR review feedback
+- `handoff` — hand the conversation to a fresh background agent in Claude Code, OpenCode or Pi
+- `incremental-implementation` — deliver changes in thin, verifiable slices
+- `interview-me` — interview the user in rounds over a design tree of decisions until every branch is settled
+- `interview-with-ui` — run the `interview-me` interview on a local browser page (`scripts/interview.ts`)
 - `merge-pr-into-main` — merge a PR and clean up
 - `pr-host` — shared PR host, state, CI and comment operations for GitHub, Forgejo and Gitea (`scripts/pr.ts`)
-- `project-cleanup` — test what landed on main, then delete landed branches, worktrees, and temp files
 - `review-and-commit` — review changes and create scoped commits
-- `review-code` — run Matt Pocock's code-review with a stricter design bar and record the findings on the PR or in `docs/reviews/`
-- `review-issue` — review issues/specs for readiness against Matt Pocock's templates
-- `sf-docs` — retrieve official Salesforce documentation
-- `sf-implement` — implement Salesforce work
-- `sf-logs-debug` — diagnose Salesforce debug logs
-- `sf-org-manage` — create, snapshot, and open Salesforce orgs
-- `sf-quality-gate` — final read-only Salesforce deploy-readiness verdict
-- `sf-review-code` — review Salesforce code
-- `sf-review-issue` — review Salesforce issues/specs
-- `sf-scratch-org-cleanup` — prune scratch orgs
-- `test-prune` — prune, consolidate, and speed up test suites with scout and refactorer subagents
-- `triage-decisions` — triage open issues, settle their decisions with the user, and consolidate them into agent-ready briefs
+- `review-code` — review a diff, branch or PR on five axes and report blocker/nit findings, posting them on the PR when there is one
+- `secure-and-harden` — threat-model, then harden code that handles untrusted input, auth, secrets, personal data, dependencies or LLM output
+- `to-tasks` — break a spec or clear requirements into ordered, implementable tasks

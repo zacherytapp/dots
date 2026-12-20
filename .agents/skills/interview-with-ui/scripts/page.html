@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Interview</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: light-dark(#f7f4ee, #16130f);
+        --panel: light-dark(#ffffff, #1e1a15);
+        --ink: light-dark(#1f1c18, #ece7dd);
+        --ink-2: light-dark(#625b51, #b3aa9c);
+        --ink-3: light-dark(#766e62, #978e80);
+        --rule: light-dark(#e0d9cb, #3a332a);
+        --hover: light-dark(#efebe3, #2a241d);
+        --accent: light-dark(#9a3a26, #e58a70);
+        --ok: light-dark(#3d6b4a, #7fb08d);
+        --stage: light-dark(#8f5c12, #d9a441);
+        --stage-soft: light-dark(#f8ecd2, #2e2616);
+        --on-fill: light-dark(#ffffff, #16130f);
+        --serif: "Iowan Old Style", Charter, Georgia, serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        height: 100vh;
+        display: grid;
+        grid-template: auto minmax(0, 1fr) auto / 260px minmax(0, 1fr) 33vw;
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+      }
+      header,
+      footer {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        padding: 12px 24px;
+        background: var(--panel);
+      }
+      header {
+        border-bottom: 1px solid var(--rule);
+      }
+      footer {
+        border-top: 1px solid var(--rule);
+      }
+      h1,
+      h2,
+      h3 {
+        font-family: var(--serif);
+        font-weight: 500;
+        margin: 0;
+      }
+      h1 {
+        font-size: 20px;
+      }
+      h2 {
+        font-size: 30px;
+        line-height: 1.15;
+        margin: 8px 0 12px;
+      }
+      h3 {
+        font-size: 17px;
+      }
+      .push {
+        margin-left: auto;
+      }
+      .small {
+        font-size: 13px;
+        color: var(--ink-2);
+      }
+      #status::before {
+        content: "";
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        margin-right: 8px;
+        border-radius: 50%;
+        background: var(--ink-3);
+      }
+      #status.waiting::before {
+        background: var(--ok);
+      }
+      #status.working::before {
+        background: var(--stage);
+        animation: pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.3;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #status.working::before {
+          animation: none;
+        }
+      }
+      button,
+      textarea {
+        font: inherit;
+        color: inherit;
+        background: var(--panel);
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+      }
+      button {
+        padding: 7px 14px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: var(--hover);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-fill);
+      }
+      button.primary:hover:not(:disabled) {
+        background: var(--accent);
+        filter: brightness(1.1);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      textarea {
+        display: block;
+        width: 100%;
+        min-height: 64px;
+        padding: 10px 12px;
+        resize: vertical;
+      }
+      nav {
+        overflow-y: auto;
+        padding-bottom: 24px;
+        border-right: 1px solid var(--rule);
+      }
+      .label {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--ink-3);
+      }
+      nav .label {
+        padding: 18px 20px 6px;
+      }
+      .current,
+      .rec .label {
+        color: var(--accent);
+      }
+      nav button {
+        display: grid;
+        grid-template-columns: 30px 1fr auto;
+        gap: 8px;
+        align-items: baseline;
+        width: 100%;
+        padding: 8px 20px;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        font-weight: 400;
+        text-align: left;
+      }
+      nav button:focus-visible {
+        outline-offset: -2px;
+      }
+      nav button[aria-current="true"] {
+        background: var(--panel);
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
+      nav small {
+        font-size: 12px;
+        color: var(--ink-3);
+      }
+      small.open {
+        color: var(--accent);
+      }
+      small.answered {
+        color: var(--ok);
+      }
+      small.staged {
+        color: var(--stage);
+        font-weight: 600;
+      }
+      main {
+        overflow-y: auto;
+        padding: 36px 44px 60px;
+        background: var(--panel);
+        border-right: 1px solid var(--rule);
+      }
+      #card,
+      #review,
+      #empty {
+        max-width: 680px;
+      }
+      .prose {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .prose code {
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: var(--hover);
+        font-size: 0.9em;
+      }
+      a {
+        color: var(--accent);
+      }
+      #options {
+        display: grid;
+        gap: 8px;
+        margin: 22px 0 16px;
+      }
+      #options button {
+        display: grid;
+        grid-template-columns: 40px 1fr;
+        align-items: baseline;
+        padding: 14px;
+        font-size: 15px;
+        font-weight: 400;
+        text-align: left;
+      }
+      #options b {
+        font: 500 19px var(--serif);
+        color: var(--ink-3);
+      }
+      #options .rec {
+        border-color: var(--accent);
+      }
+      #options button[aria-pressed="true"] {
+        background: var(--stage-soft);
+        border-color: var(--stage);
+        box-shadow: inset 0 0 0 1px var(--stage);
+      }
+      #options .label {
+        display: block;
+      }
+      #why {
+        margin-bottom: 20px;
+        color: var(--ink-2);
+      }
+      .row {
+        display: flex;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 8px;
+      }
+      aside {
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        min-height: 0;
+      }
+      aside > * {
+        padding: 18px 22px;
+      }
+      aside > :first-child {
+        padding-bottom: 8px;
+      }
+      aside > :last-child {
+        border-top: 1px solid var(--rule);
+      }
+      #thread {
+        overflow-y: auto;
+        padding-top: 0;
+      }
+      .message {
+        margin: 10px 0;
+        padding: 10px 14px;
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+        background: var(--panel);
+        font-size: 14px;
+      }
+      .message.user {
+        margin-left: 28px;
+        background: var(--hover);
+      }
+      #decisions {
+        margin: 24px 0;
+        border-top: 1px solid var(--rule);
+      }
+      #decisions button {
+        display: block;
+        width: 100%;
+        padding: 12px 8px;
+        border: 0;
+        border-bottom: 1px solid var(--rule);
+        border-radius: 0;
+        font-weight: 400;
+        text-align: left;
+      }
+      @media (max-width: 900px) {
+        body {
+          display: block;
+          height: auto;
+        }
+        nav {
+          max-height: 35vh;
+        }
+        main {
+          padding: 24px;
+        }
+        footer {
+          position: sticky;
+          bottom: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1 id="topic">Interview</h1>
+      <span id="status" class="small push" role="status">Connecting…</span>
+    </header>
+    <nav id="list" aria-label="Questions"></nav>
+    <main>
+      <p id="empty">The agent is preparing the first round.</p>
+      <section id="card" hidden>
+        <div id="crumb" class="small"></div>
+        <h2 id="title"></h2>
+        <div id="body" class="prose"></div>
+        <div id="options"></div>
+        <div id="why" class="prose"></div>
+        <textarea id="text" aria-label="Your own answer or a note"></textarea>
+        <div class="row"><button id="accept">Accept recommendation</button></div>
+      </section>
+      <section id="review" hidden>
+        <div class="label">Every branch settled</div>
+        <h2>Do we share an understanding?</h2>
+        <div id="summary" class="prose"></div>
+        <div id="decisions"></div>
+        <button id="confirm" class="primary">Confirm shared understanding</button>
+        <p class="small">To change a decision, open it, pick another answer and send it.</p>
+      </section>
+    </main>
+    <aside>
+      <div>
+        <div class="label">Discussion</div>
+        <h3 id="about"></h3>
+      </div>
+      <div id="thread" aria-live="polite"></div>
+      <div id="composer">
+        <textarea id="ask" aria-label="Ask the agent about this question"></textarea>
+        <div class="row">
+          <button id="what" title="Explain this question again, in plain words with more context">
+            Wait, what?
+          </button>
+          <button id="send-ask">Ask</button>
+        </div>
+      </div>
+    </aside>
+    <footer>
+      <span id="hint" class="small" role="status"></span>
+      <button
+        id="take-all"
+        class="push"
+        title="Send your picks, take the recommendation for everything else in this and every later round, then review the result"
+      >
+        Take all recommendations for the session
+      </button>
+      <button
+        id="accept-round"
+        title="Send your picks, and the recommendation for every other open question"
+      >
+        Accept all in round
+      </button>
+      <button id="send" class="primary" title="Ctrl/⌘ + Enter">Send</button>
+    </footer>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const REVIEW = "review:";
+      // Unsent work survives a reload
+      const saved = JSON.parse(sessionStorage.getItem(location.pathname) ?? "{}");
+      const picks = saved.picks ?? {}; // question id -> { option?, text? }
+      const asks = saved.asks ?? {}; // question id -> unsent discussion text
+      let state = null;
+      let selected = saved.selected ?? null;
+      let sending = false;
+      let offline = true;
+      let error = "";
+
+      const question = (id) => state.questions.find((q) => q.id === id);
+      const openQuestions = () => state.questions.filter((q) => !q.answer);
+      const picked = (id) => !!(picks[id]?.option || picks[id]?.text?.trim());
+      const answerOf = (q) => (q.rec.option ? { option: q.rec.option } : { text: q.rec.text });
+      const awaitingReply = (q) => q.thread.at(-1)?.who === "user";
+
+      function element(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text) node.textContent = text;
+        return node;
+      }
+      // Inline Markdown only; everything is escaped before any tag is added
+      function prose(text) {
+        const escaped = text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+        return escaped
+          .split(/(`[^`\n]+`)/)
+          .map((part) =>
+            /^`[^`\n]+`$/.test(part)
+              ? `<code>${part.slice(1, -1)}</code>`
+              : part
+                  .replace(
+                    /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g,
+                    '<a href="$2" target="_blank" rel="noreferrer">$1</a>',
+                  )
+                  .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>"),
+          )
+          .join("");
+      }
+      function describe(q, answer) {
+        const option = q.options.find((o) => o.k === answer.option);
+        return [option && `${option.k}. ${option.text}`, answer.text].filter(Boolean).join(" — ");
+      }
+      function save() {
+        sessionStorage.setItem(location.pathname, JSON.stringify({ picks, asks, selected }));
+      }
+      function setPick(id, change) {
+        picks[id] = { ...picks[id], ...change };
+        if (!picked(id)) delete picks[id];
+      }
+      function select(id) {
+        selected = id;
+        render();
+        document.querySelector("main").scrollTop = 0;
+      }
+
+      async function post(event) {
+        sending = true;
+        error = "";
+        render();
+        try {
+          const res = await fetch("event", { method: "POST", body: JSON.stringify(event) });
+          if (!res.ok) throw new Error((await res.json()).error);
+          return true;
+        } catch (failure) {
+          error = `Not sent: ${failure.message}`;
+          return false;
+        } finally {
+          sending = false;
+          render();
+        }
+      }
+      async function sendAnswers({ fill = false, takeAll = false } = {}) {
+        const answers = Object.keys(picks)
+          .filter((id) => picked(id))
+          .map((q) => ({ q, ...picks[q] }));
+        if (fill)
+          for (const q of openQuestions())
+            if (!picked(q.id)) answers.push({ q: q.id, ...answerOf(q) });
+        if (await post({ type: "answers", takeAll, answers })) {
+          for (const { q } of answers) delete picks[q];
+          render();
+        }
+      }
+      async function sendAsk() {
+        const q = selected;
+        const text = asks[q]?.trim();
+        if (text && (await post({ type: "ask", q, text }))) {
+          // Keep anything typed while the request was in flight
+          if (asks[q]?.trim() === text) delete asks[q];
+          render();
+        }
+      }
+
+      function renderList() {
+        const list = $("list");
+        const focused = list.contains(document.activeElement) && document.activeElement.dataset.id;
+        const nodes = [];
+        const row = (id, name, title, mark, markClass) => {
+          const button = element("button");
+          button.dataset.id = id;
+          button.setAttribute("aria-current", String(id === selected));
+          button.append(element("small", "", name), element("span", "", title));
+          button.append(element("small", markClass, mark));
+          button.onclick = () => select(id);
+          nodes.push(button);
+        };
+        for (const round of new Set(state.questions.map((q) => q.round))) {
+          const questions = state.questions.filter((q) => q.round === round);
+          const current = questions.some((q) => !q.answer);
+          nodes.push(
+            element(
+              "div",
+              `label${current ? " current" : ""}`,
+              `Round ${round}${current ? " · current" : ""}`,
+            ),
+          );
+          for (const q of questions) {
+            const [mark, kind] = picked(q.id)
+              ? [`${picks[q.id].option ?? "text"} · unsent`, "staged"]
+              : awaitingReply(q)
+                ? ["asked", "staged"]
+                : q.answer
+                  ? [q.answer.option ?? "text", "answered"]
+                  : ["open", "open"];
+            row(q.id, q.id.toUpperCase(), q.title, mark, kind);
+          }
+        }
+        if (state.done) {
+          nodes.push(element("div", "label current", "Review"));
+          row(REVIEW, "", "Shared understanding", state.confirmed ? "confirmed" : "", "answered");
+        }
+        list.replaceChildren(...nodes);
+        if (focused)
+          [...list.querySelectorAll("button")].find((b) => b.dataset.id === focused)?.focus();
+      }
+
+      function renderCard(q) {
+        const choice = picks[q.id] ?? q.answer ?? {};
+        $("crumb").textContent =
+          `${q.id.toUpperCase()} · round ${q.round}${q.answer ? " · answered" : ""}`;
+        $("title").textContent = q.title;
+        $("body").innerHTML = prose(q.body);
+        const focused =
+          $("options").contains(document.activeElement) && document.activeElement.dataset.k;
+        $("options").replaceChildren(
+          ...q.options.map((option) => {
+            const recommended = option.k === q.rec.option;
+            const button = element("button", recommended ? "rec" : "");
+            button.dataset.k = option.k;
+            button.disabled = state.confirmed;
+            button.setAttribute("aria-pressed", String(choice.option === option.k));
+            const text = element("span");
+            if (recommended) text.append(element("span", "label", "Recommended"));
+            const label = element("span", "prose");
+            label.innerHTML = prose(option.text);
+            text.append(label);
+            button.append(element("b", "", option.k), text);
+            button.onclick = () => {
+              setPick(q.id, { option: picks[q.id]?.option === option.k ? undefined : option.k });
+              render();
+            };
+            return button;
+          }),
+        );
+        if (focused) [...$("options").children].find((b) => b.dataset.k === focused)?.focus();
+        const lead = q.rec.option
+          ? `**Why ${q.rec.option}.** `
+          : `**Recommended:** ${q.rec.text}\n\n**Why.** `;
+        $("why").innerHTML = prose(lead + q.rec.why);
+        const text = picks[q.id] ? (picks[q.id].text ?? "") : (q.answer?.text ?? "");
+        if ($("text").value !== text) $("text").value = text;
+        $("text").placeholder = q.options.length
+          ? "Your own answer, or a note on the option you picked…"
+          : "Your answer…";
+        $("text").disabled = state.confirmed;
+        $("accept").textContent = q.rec.option ? `Accept ${q.rec.option}` : "Accept recommendation";
+        $("accept").disabled = state.confirmed;
+      }
+
+      function renderReview() {
+        $("summary").innerHTML = prose(state.done);
+        $("decisions").replaceChildren(
+          ...state.questions.map((q) => {
+            const button = element("button");
+            button.append(element("strong", "", `${q.id.toUpperCase()} · ${q.title}`));
+            button.append(element("div", "small", describe(q, q.answer)));
+            button.onclick = () => select(q.id);
+            return button;
+          }),
+        );
+        $("confirm").disabled = sending || offline || state.busy || state.confirmed;
+        $("confirm").textContent = state.confirmed ? "Confirmed" : "Confirm shared understanding";
+      }
+
+      function renderThread(q) {
+        $("about").textContent = q
+          ? `${q.id.toUpperCase()} · ${q.title}`
+          : "Pick a question to discuss";
+        $("composer").hidden = !q || state.confirmed;
+        const nodes = (q?.thread ?? []).map(({ who, text }) => {
+          const message = element("div", `message prose ${who}`);
+          message.innerHTML = prose(text);
+          return message;
+        });
+        if (q && awaitingReply(q)) nodes.push(element("p", "small", "The agent will answer here…"));
+        if (q && !nodes.length)
+          nodes.push(
+            element(
+              "p",
+              "small",
+              "Ask anything about this question. It goes to the agent right away; your unsent picks stay put.",
+            ),
+          );
+        const key = `${q?.id}:${nodes.length}`;
+        $("thread").replaceChildren(...nodes);
+        if ($("thread").dataset.key !== key) $("thread").scrollTop = $("thread").scrollHeight;
+        $("thread").dataset.key = key;
+        if (!q) return;
+        if ($("ask").value !== (asks[q.id] ?? "")) $("ask").value = asks[q.id] ?? "";
+        $("ask").placeholder = `Ask about ${q.id.toUpperCase()}…`;
+        const blocked = sending || offline;
+        $("what").disabled = blocked || awaitingReply(q);
+        $("send-ask").disabled = blocked || !asks[q.id]?.trim();
+      }
+
+      function renderBars() {
+        $("topic").textContent = document.title = state.topic;
+        const statuses = {
+          waiting: "Agent waiting for you",
+          working: "Agent working…",
+          queued: "Agent not listening; your input is queued",
+          away: state.questions.length
+            ? "Agent not listening; input will be queued"
+            : "Agent preparing…",
+        };
+        $("status").textContent = state.confirmed
+          ? "Confirmed. You can close this tab."
+          : offline
+            ? "Page server unreachable"
+            : statuses[state.agent];
+        $("status").className = `small push ${state.confirmed || offline ? "" : state.agent}`;
+        const open = openQuestions();
+        const count = Object.keys(picks).filter((id) => picked(id)).length;
+        const ready = open.filter((q) => picked(q.id)).length;
+        $("hint").textContent =
+          error ||
+          (state.confirmed
+            ? ""
+            : open.length
+              ? `${ready} of ${open.length} open questions picked`
+              : count
+                ? `${count} changed ${count === 1 ? "answer" : "answers"} to send`
+                : state.takeAll && !state.done
+                  ? "Taking every recommendation; the review comes next"
+                  : "");
+        const blocked = sending || offline || state.confirmed;
+        $("send").textContent = count ? `Send ${count} to agent` : "Send to agent";
+        $("send").disabled = blocked || !count;
+        $("accept-round").disabled = blocked || !open.length;
+        $("take-all").disabled =
+          blocked || state.takeAll || !!state.done || !state.questions.length;
+      }
+
+      function render() {
+        if (!state) return;
+        const q = question(selected);
+        const review = selected === REVIEW && !!state.done;
+        $("empty").hidden = !!q || review;
+        $("card").hidden = !q;
+        $("review").hidden = !review;
+        renderList();
+        if (q) renderCard(q);
+        if (review) renderReview();
+        renderThread(q);
+        renderBars();
+        save();
+      }
+
+      function update(next) {
+        const previous = state;
+        state = next;
+        for (const id of Object.keys(picks)) {
+          const q = question(id);
+          if (!q) delete picks[id];
+          else if (picks[id].option && !q.options.some((o) => o.k === picks[id].option))
+            setPick(id, { option: undefined });
+        }
+        // Follow the agent to new work, but never pull the user away from an unfinished thought
+        const q = question(selected);
+        const typing =
+          document.activeElement?.tagName === "TEXTAREA" && document.activeElement.value;
+        const arrived = previous && (next.round > previous.round || next.done !== previous.done);
+        if (!q && !(selected === REVIEW && next.done)) selected = null;
+        if (!selected || (arrived && !typing && (!q || (q.answer && !picked(q.id)))))
+          selected =
+            (openQuestions().find((entry) => !picked(entry.id)) ?? openQuestions()[0])?.id ??
+            (next.done ? REVIEW : (selected ?? next.questions.at(-1)?.id ?? null));
+        render();
+      }
+
+      $("text").oninput = () => {
+        const q = question(selected);
+        // Adding a note to a sent answer keeps the option it was sent with
+        const base = picks[selected] ?? { option: q.answer?.option };
+        setPick(selected, { ...base, text: $("text").value });
+        renderList();
+        renderBars();
+        save();
+      };
+      $("ask").oninput = () => {
+        asks[selected] = $("ask").value;
+        $("send-ask").disabled = sending || offline || !asks[selected].trim();
+        save();
+      };
+      $("accept").onclick = () => {
+        picks[selected] = answerOf(question(selected));
+        const next = openQuestions().find((q) => !picked(q.id));
+        if (next) select(next.id);
+        else render();
+      };
+      $("what").onclick = () => post({ type: "wait-what", q: selected });
+      $("send-ask").onclick = sendAsk;
+      $("send").onclick = () => sendAnswers();
+      $("accept-round").onclick = () => sendAnswers({ fill: true });
+      $("take-all").onclick = () => sendAnswers({ fill: true, takeAll: true });
+      $("confirm").onclick = () => post({ type: "confirm" });
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
+        event.preventDefault();
+        const button = document.activeElement === $("ask") ? $("send-ask") : $("send");
+        if (!button.disabled) button.click();
+      });
+
+      const stream = new EventSource("stream");
+      stream.onmessage = (event) => {
+        offline = false;
+        update(JSON.parse(event.data));
+      };
+      stream.onerror = () => {
+        offline = true;
+        if (state) render();
+        else $("status").textContent = "Page server unreachable";
+      };
+    </script>
+  </body>
+</html>

@@ -203,8 +203,6 @@ export const SKILLS_CLI = "skills@1.9.0";
 const POCOCK_REPO = "mattpocock/skills";
 const POCOCK_PLUGIN_MANIFEST =
   "https://raw.githubusercontent.com/mattpocock/skills/main/.claude-plugin/plugin.json";
-/** Upstream but outside the plugin, so every harness gets it from npx. */
-export const POCOCK_EXTRA_SKILLS = ["claude-handoff"];
 const PLANNOTATOR_REPO = "backnotprop/plannotator";
 export const PLANNOTATOR_SKILLS = [
   "plannotator",
@@ -497,7 +495,6 @@ export function installAgentSkills(ctx: Context): void {
   installCodexPlugin(ctx);
   const pocock = pluginSkillNames(fetchText(POCOCK_PLUGIN_MANIFEST));
   npxSkills(ctx, POCOCK_REPO, pocock, ["pi", "opencode"]);
-  npxSkills(ctx, POCOCK_REPO, POCOCK_EXTRA_SKILLS, ["claude-code", "codex", "pi", "opencode"]);
   npxSkills(ctx, PLANNOTATOR_REPO, PLANNOTATOR_SKILLS, ["claude-code", "codex", "pi", "opencode"]);
   if (ctx.user.which("antigravity")) linkAntigravitySkills(ctx);
 }

@@ -12,7 +12,6 @@ import {
   CLAUDE_PLUGINS,
   CODEX_PLUGIN,
   PLANNOTATOR_SKILLS,
-  POCOCK_EXTRA_SKILLS,
   STATUSLINE_CMD,
   agentLinkProblems,
   hookDoctorReport,
@@ -230,7 +229,7 @@ function verifyAgentSkills(ctx: Context, v: Verifier): void {
     ),
   );
   const skillDir = (name: string) => user.path(".agents", "skills", name, "SKILL.md");
-  for (const name of [...PLANNOTATOR_SKILLS, ...POCOCK_EXTRA_SKILLS]) {
+  for (const name of PLANNOTATOR_SKILLS) {
     v.check(`skill ${name} for codex, pi and opencode`, () => existsSync(skillDir(name)));
     v.check(`skill ${name} for claude code`, () =>
       existsSync(user.path(".claude", "skills", name, "SKILL.md")),
@@ -240,9 +239,7 @@ function verifyAgentSkills(ctx: Context, v: Verifier): void {
     const lock = user.readFile(skillsLockPath(user.home));
     if (!lock) return false;
     const skills = (JSON.parse(lock) as { skills?: Record<string, { source?: string }> }).skills;
-    const pocock = Object.entries(skills ?? {}).filter(
-      ([name, s]) => s.source === "mattpocock/skills" && !POCOCK_EXTRA_SKILLS.includes(name),
-    );
+    const pocock = Object.entries(skills ?? {}).filter(([, s]) => s.source === "mattpocock/skills");
     return pocock.length > 0 && pocock.every(([name]) => existsSync(skillDir(name)));
   });
 }

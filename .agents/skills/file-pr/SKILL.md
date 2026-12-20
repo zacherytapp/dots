@@ -1,6 +1,6 @@
 ---
 name: file-pr
-description: Creates clear pull requests on GitHub and Forgejo/Gitea. Use when the user asks to open, create, or file a pull request.
+description: Creates clear pull requests on GitHub and Forgejo. Use when the user asks to open, create, or file a pull request.
 ---
 
 # File a Pull Request
@@ -11,7 +11,7 @@ description: Creates clear pull requests on GitHub and Forgejo/Gitea. Use when t
 - Resolve the **base remote** (the repository the PR targets) and its default branch with `node ~/.agents/skills/pr-host/scripts/pr.ts base` ([pr-host](../pr-host/SKILL.md)), unless the user names another base. The **head remote** is one you can push to; the two differ on a fork. Fetch the base remote, then inspect `<base-remote>/<base>..HEAD`.
 - Confirm the diff holds only the intended work. Rebase or merge the current base by project convention, asking before rewriting shared history, and squash fixup commits.
 
-When this step creates a worktree or branch, follow [worktrees](../../../.claude/rules/worktrees.md): `--no-track`, then `git push -u origin <branch>`.
+When this step creates a worktree or branch, create it with `git worktree add --no-track -b <branch> .worktrees/<name> <base>` so it doesn't track the base, then publish with `git push -u origin <branch>`.
 
 ## 2. Write the title
 
