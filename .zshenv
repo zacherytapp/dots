@@ -1,5 +1,15 @@
 [ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
+# Stop runaway agent redirects at 512 MiB per file. zsh counts 512-byte blocks.
+if [[ -n ${CLAUDECODE:-}${CODEX_THREAD_ID:-}${PI_SESSION_ID:-} ]]; then
+  () {
+    local current=$(ulimit -Sf)
+    if [[ $current == unlimited ]] || (( current > 1048576 )); then
+      ulimit -Sf 1048576
+    fi
+  }
+fi
+
 export EDITOR=nvim
 export VISUAL=nvim
 export SUDO_EDITOR=nvim
