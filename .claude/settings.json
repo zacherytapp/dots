@@ -99,6 +99,7 @@
     "defaultMode": "auto"
   },
   "model": "opus",
+  "disableClaudeAiConnectors": true,
   "skillOverrides": {
     "find-skills": "off",
     "plannotator": "off",
