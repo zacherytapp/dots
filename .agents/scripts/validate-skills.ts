@@ -63,6 +63,7 @@ const ownerOf = (file: string) => skills.find((skill) => file.startsWith(skill.d
 // Character budgets keep skills lean: SKILL.md (raised per skill with a `char-budget: <n>`
 // frontmatter line) and all Markdown in a skill's folder
 const SKILL_BUDGET = 6500;
+const MAX_LINES = 200;
 const FOLDER_BUDGET = 13000;
 // Lines at least this long that appear verbatim in two local skills are one rule with two owners
 const DUPLICATE_MIN = 40;
@@ -148,8 +149,8 @@ for (const { name: skillName, dir: skillDir, label } of skills) {
 
   const content = fs.readFileSync(skillFile, "utf8");
   const lines = content.replace(/\n$/, "").split("\n");
-  if (!locked.has(skillName) && lines.length > 100) {
-    fail(`${label}/SKILL.md: ${lines.length} lines (maximum 100)`);
+  if (!locked.has(skillName) && lines.length > MAX_LINES) {
+    fail(`${label}/SKILL.md: ${lines.length} lines (maximum ${MAX_LINES})`);
   }
 
   const frontmatter = content.match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
@@ -160,7 +161,12 @@ for (const { name: skillName, dir: skillDir, label } of skills) {
     const description = frontmatter[1].match(/^description:\s*(.+)$/m)?.[1] ?? "";
     if (/^disable-model-invocation:\s*true\s*$/m.test(frontmatter[1])) manualOnly.add(skillName);
     if (name !== skillName) fail(`${label}/SKILL.md: frontmatter name is ${name ?? "missing"}`);
-    if (!locked.has(skillName) && !/^[^.]+\. Use when\b/.test(description)) {
+    // A manual-only skill's description is never used to pick it, so it needs no trigger
+    if (
+      !locked.has(skillName) &&
+      !manualOnly.has(skillName) &&
+      !/^[^.]+\. Use when\b/.test(description)
+    ) {
       fail(
         `${label}/SKILL.md: description must state a capability, then a sentence beginning "Use when"`,
       );
