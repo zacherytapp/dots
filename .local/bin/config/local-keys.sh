@@ -20,7 +20,7 @@ die() { printf '%s: %s\n' "$prog" "$*" >&2; exit 1; }
 shared() {
   case $1 in
   .claude/settings.json) echo 'del(.autoMode)' ;;
-  .pi/agent/settings.json) echo '{packages}' ;;
+  .pi/agent/settings.json) echo '{packages, skills} | with_entries(select(.value != null))' ;;
   *) echo '.' ;;
   esac
 }

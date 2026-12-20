@@ -83,6 +83,11 @@ used wherever a harness has one: `mattpocock-skills` and `plannotator` in Claude
 through `npx skills add -g` into `~/.agents/skills`. That install skips any name already there, so
 it never overwrites a local skill such as `babysit-pr`. Update the npx skills with `npx skills update -g`.
 
+Pi loads the stowed files in `.pi/agent/extensions/`. The agents step installs dependencies from
+the repo root. For a manual setup run `pnpm install --frozen-lockfile` there before starting Pi.
+Use `/reload` after changes. Run `pnpm test:pi` with managed Pi installed, or
+`PI_SESSIONS_SMOKE=1 pnpm test:pi` to include isolated tmux sessions.
+
 Some things are untracked on purpose: credentials, history, sessions, caches, project memory,
 `~/.claude/plugins`, and files that herdr, Plannotator and pi generate.
 
@@ -142,7 +147,7 @@ the repo):
 Some apps write machine-local keys into stowed JSON files: `autoMode` in
 `~/.claude/settings.json` (from `/auto-mode-setup`), and pi's provider, model and changelog state
 in `~/.pi/agent/settings.json`. `.gitattributes` runs both through `local-keys.sh`, a git filter
-that keeps those keys on disk but out of diffs and commits (for pi, only `packages` is shared),
+that keeps those keys on disk but out of diffs and commits (for pi, only `packages` and `skills` are shared),
 and puts them back after a checkout or pull. The filter is per clone: the installer's dotfiles
 step registers it, and after a manual clone run `.local/bin/config/local-keys.sh install`. If
 `git status` lists one of these files while `git diff` is empty, only local keys changed: `git

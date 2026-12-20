@@ -265,7 +265,7 @@ const RUNNER_OPTION_VALUES = new Set([
 ]);
 
 /** `commandWords` past package runners (npx, pnpm dlx, bunx, ...), xargs and timeout. */
-function programWords(segment: string): string[] {
+export function programWords(segment: string): string[] {
   let argv = commandWords(segment);
   for (let round = 0; round < 4 && argv.length > 0; round++) {
     const cmd = baseName(argv[0]);
@@ -565,6 +565,11 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
     users: ["dotenv", "dotenvx", "docker", "direnv", "cp", "mv", "source", "."],
   },
 ];
+
+/** File tools have no command-specific exceptions (e.g. ssh -i). */
+export function isCredentialPath(path: string): boolean {
+  return SECRET_PATHS.some(({ re }) => re.test(path));
+}
 
 /** Commands that name a path without reading it (`echo .env >> .gitignore` is fine). */
 const LIST_ONLY = new Set([

@@ -142,6 +142,8 @@ function installPi(ctx: Context): void {
       `pi already installed: ${user.readFile(user.path(".pi", "agent", "install", "current-version"))?.trim()}`,
     );
   }
+  // Stowed Pi extensions resolve dependencies from their real paths in dots.
+  user.run("pnpm", ["install", "--frozen-lockfile"], { cwd: ctx.repoDir });
   installPiPackages(ctx);
 }
 
@@ -545,6 +547,13 @@ export function agentLinkProblems(repoDir: string, home: string): LinkProblem[] 
   expect(".agents/hooks/hooks.json");
   expect(".agents/hooks/safety-hook.ts");
   expect(".pi/agent/settings.json");
+  expect(".pi/agent/mcp-adapter.json");
+  expect(".pi/agent/AGENTS.md");
+  const extensions = ".pi/agent/extensions";
+  for (const entry of readdirSync(join(repoDir, extensions), { withFileTypes: true })) {
+    if (entry.isDirectory()) expect(join(extensions, entry.name, "index.ts"));
+    else if (entry.name.endsWith(".ts")) expect(join(extensions, entry.name));
+  }
   return problems;
 }
 

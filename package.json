@@ -11,9 +11,11 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm check:json && pnpm check:skills && pnpm check:shell && pnpm check:install && pnpm check:herdr",
     "lint": "prettier --check . && markdownlint --ignore-path .prettierignore \"**/*.md\"",
     "format": "prettier --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && pnpm typecheck:pi",
+    "typecheck:pi": "tsc --ignoreConfig --noEmit --strict --allowJs --skipLibCheck --types node --module preserve --target esnext --allowImportingTsExtensions .pi/agent/extensions/*.ts .pi/agent/extensions/*/index.ts .pi/agent/extensions/pi-sessions/finder/worker.ts",
     "test": "node --test \".claude/hooks/*.test.ts\" \".agents/hooks/*.test.ts\" \".agents/skills/*/scripts/*.test.ts\" \".local/bin/config/src/**/*.test.ts\" \".config/herdr-app/src/**/*.test.ts\"",
-    "check:json": "jq empty package.json .claude/settings.json .agents/hooks/hooks.json .agents/.skill-lock.json .claude/hooks/patterns/secrets.json .config/herdr-app/*.json .config/herdr-app/layouts/*.json .config/herdr-app/themes/*.json .config/herdr-app/mods/*/mod.json .config/herdr-app/src/mods/*/mod.json",
+    "test:pi": "node --test \".pi/agent/extensions/**/*.test.{ts,mjs,cjs}\"",
+    "check:json": "jq empty package.json .pi/agent/settings.json .pi/agent/mcp-adapter.json .claude/settings.json .agents/hooks/hooks.json .agents/.skill-lock.json .claude/hooks/patterns/secrets.json .config/herdr-app/*.json .config/herdr-app/layouts/*.json .config/herdr-app/themes/*.json .config/herdr-app/mods/*/mod.json .config/herdr-app/src/mods/*/mod.json",
     "check:skills": "node .agents/scripts/validate-skills.ts",
     "check:shell": "bash -n .config/herdr/scripts/*.sh .config/herdr-app/scripts/*.sh .config/hypr/scripts/*.sh .local/bin/tmux-cht.sh && find .agents/skills -type f -name '*.sh' -print0 | xargs -0 -r bash -n && shellcheck -x .config/herdr/scripts/*.sh .config/herdr-app/scripts/*.sh .config/hypr/scripts/*.sh .local/bin/tmux-cht.sh && find .agents/skills -type f -name '*.sh' -print0 | xargs -0 -r shellcheck",
     "check:install": "bash -n .local/bin/config/install.sh .local/bin/config/test/*.sh && shellcheck .local/bin/config/install.sh .local/bin/config/test/*.sh",
@@ -22,11 +24,17 @@
     "check:herdr": "node --disable-warning=ExperimentalWarning .config/herdr-app/src/build.ts --check"
   },
   "devDependencies": {
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
     "@types/node": "^26.6.6",
     "esbuild": "^0.28.2",
+    "jiti": "2.7.0",
     "lucide-static": "^1.76.0",
     "markdownlint-cli": "^0.49.1",
+    "pi-subagents-lite": "1.21.0",
     "prettier": "^3.9.6",
+    "typebox": "1.3.27",
     "typescript": "^7.0.2"
   }
 }

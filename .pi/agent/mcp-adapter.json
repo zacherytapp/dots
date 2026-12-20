@@ -8,11 +8,13 @@
         "@mozilla/firefox-devtools-mcp@0.10.7",
         "--tool-preset",
         "developer"
-      ]
+      ],
+      "disabled": true
     },
     "chrome-devtools": {
       "command": "npx",
-      "args": ["--prefer-offline", "-y", "chrome-devtools-mcp@1.13.0"]
+      "args": ["--prefer-offline", "-y", "chrome-devtools-mcp@1.13.0"],
+      "disabled": true
     },
     "browse": {
       "command": "~/.local/bin/browse",
@@ -29,6 +31,7 @@
     },
     "github": {
       "url": "https://api.githubcopilot.com/mcp/",
+      "disabled": true,
       "headers": {
         "Authorization": "!\"$HOME/.local/bin/mcp-bearer-header\" github | jq -r .Authorization"
       }
