@@ -48,9 +48,17 @@ return {
         cssmodules_ls = { filetypes = { "javascriptreact", "typescriptreact" } },
         tailwindcss = {
           filetypes_include = { "gotmpl", "templ" },
+          -- lspconfig opts tailwind into client-side file watching, which on Linux
+          -- (no inotifywait) walks the whole root on Nvim's main thread; let the
+          -- server watch in its own process, where files.exclude applies
+          capabilities = { workspace = { didChangeWatchedFiles = { dynamicRegistration = false } } },
           settings = {
             tailwindCSS = {
               includeLanguages = { templ = "html", gotmpl = "html" },
+              -- .worktrees holds whole repo copies; scanning them stalls startup
+              files = {
+                exclude = { "**/.git/**", "**/node_modules/**", "**/.hg/**", "**/.svn/**", "**/.worktrees/**" },
+              },
               lint = {
                 cssConflict = "warning",
                 invalidApply = "error",

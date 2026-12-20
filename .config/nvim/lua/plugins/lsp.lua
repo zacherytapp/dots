@@ -39,6 +39,25 @@ return {
         capabilities = require("blink.cmp").get_lsp_capabilities(),
       })
 
+      -- Nvim doesn't advertise didChangeWatchedFiles on Linux, but honours a
+      -- server's registration anyway. Without inotifywait the fallback walks the
+      -- whole root on the main thread: in a repo with .worktrees/ that froze the
+      -- editor for ~50s per registration. Drop registrations the client never
+      -- offered to accept (servers lspconfig opts in, like tailwindcss, are
+      -- turned off in their own config).
+      local register = vim.lsp.handlers["client/registerCapability"]
+      vim.lsp.handlers["client/registerCapability"] = function(err, params, ctx)
+        local client = vim.lsp.get_client_by_id(ctx.client_id)
+        local offered = client
+          and vim.tbl_get(client.capabilities, "workspace", "didChangeWatchedFiles", "dynamicRegistration")
+        if params and params.registrations and not offered then
+          params.registrations = vim.tbl_filter(function(reg)
+            return reg.method ~= "workspace/didChangeWatchedFiles"
+          end, params.registrations)
+        end
+        return register(err, params, ctx)
+      end
+
       local names = {}
       for name, server in pairs(opts.servers) do
         if server.enabled ~= false then
