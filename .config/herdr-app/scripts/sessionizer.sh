@@ -32,4 +32,27 @@ open_space() {
 
 # shellcheck source-path=SCRIPTDIR source=sessionizer-lib.sh
 source "$(dirname "$0")/sessionizer-lib.sh"
+
+# Behemoth keeps a fixed picker even offline. Override the shared discovery
+# for both the dialog and fzf, leaving the other Herdr client unchanged.
+if [[ ${HOSTNAME%%.*} == behemoth ]]; then
+    machine_entries() {
+        local host name target hidden
+        local -A saved=()
+        while IFS=$'\t' read -r name target hidden; do
+            [[ -n "$name" && -z "$hidden" ]] || continue
+            saved["$name"]="$name"
+            target=${target##*@}
+            saved["${target%%[.:]*}"]="$name"
+        done < <(machines_tsv)
+
+        for host in incubus balberith bakasura naamah; do
+            if [[ -n ${saved[$host]:-} ]]; then
+                echo "⇄ ${saved[$host]}"
+            else
+                echo "+ $host"
+            fi
+        done
+    }
+fi
 sessionizer_main "$@"
