@@ -120,12 +120,16 @@ describe("code and fixtures", () => {
     'ClientSecret: "replace-with-client-secret"',
     'password: "a-brand-new-passphrase"',
     '{"password":"`+testPassword+`"}',
-    j('secret = "accs_', "0123456789abcdef", "0123456789abcdef", '"'),
     "SecretKey: defaultSigningKeyName",
     j("postgres://postgres:", "authcore", "@db:5432/postgres"),
     "id 11111111-2222-3333-4444-555555555555",
   ])
     test(text, () => assert.deepEqual(ids(text), []));
+
+  test("ignores a synthetic account secret without printing it in test logs", () => {
+    const text = j('secret = "accs_', "0123456789abcdef", "0123456789abcdef", '"');
+    assert.deepEqual(ids(text), []);
+  });
 
   test("random values in the same positions are still found", () => {
     const hex = j("9f3a1c7e", "5b2d8046", "e1f7a3c9", "4d6b0258");

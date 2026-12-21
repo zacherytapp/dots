@@ -551,3 +551,32 @@ describe("inert text", () => {
     test(`still denies ${name}`, () => assert.equal(decide(command), "deny"));
   }
 });
+
+test("search patterns and credential templates are distinct from file reads", () => {
+  for (const command of [
+    "rg '~/.aws/credentials' docs",
+    "grep .env README.md",
+    "cat ~/.npmrc.example",
+    "cat ~/.aws/credentials.sample",
+  ])
+    assert.equal(decide(command), "allow", command);
+  for (const command of [
+    "rg token ~/.aws/credentials",
+    "grep token .env",
+    "grep token < .env",
+    "cat ~/.npmrc",
+  ])
+    assert.equal(decide(command), "deny", command);
+});
+test("disk inspection asks while destructive targets deny", () => {
+  for (const command of ["dd if=image count=1", "fdisk -l /dev/sda", "sudo fdisk --list"])
+    assert.equal(decide(command), "ask", command);
+  for (const command of [
+    "dd if=image of=/dev/sda",
+    "sudo fdisk /dev/nvme0n1",
+    "mkfs.ext4 image",
+    "timeout 5 mkfs.ext4 image",
+    "fdisk -l; cat ~/.aws/credentials",
+  ])
+    assert.equal(decide(command), "deny", command);
+});

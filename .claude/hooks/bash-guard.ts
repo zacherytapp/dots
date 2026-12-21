@@ -552,7 +552,11 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
     label: "an age secret key",
     users: ["age", "rage", "sops"],
   },
-  { re: /\.aws\/credentials\b/, label: "AWS credentials", users: ["aws"] },
+  {
+    re: /\.aws\/credentials\b(?!\.(?:example|sample|template)\b)/,
+    label: "AWS credentials",
+    users: ["aws"],
+  },
   {
     // ~/.claude, and ~/.claude-<account> for a second subscription
     re: /\.claude(?:-[\w-]+)?\/\.credentials\.json\b/,
@@ -571,7 +575,11 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
     label: "Antigravity credentials",
     users: [],
   },
-  { re: /\.git-credentials\b/, label: "stored git credentials", users: ["git"] },
+  {
+    re: /\.git-credentials\b(?!\.(?:example|sample|template)\b)/,
+    label: "stored git credentials",
+    users: ["git"],
+  },
   { re: /(?:~|\$HOME|\$\{HOME\}|\/home\/[^/\s]+)\/\.netrc\b/, label: "a .netrc file", users: [] },
   { re: /\.config\/gh\/hosts\.yml\b/, label: "GitHub CLI tokens", users: ["gh"] },
   { re: /\.kube\/config\b/, label: "a kubeconfig", users: ["kubectl", "helm", "k9s", "kubectx"] },
@@ -581,7 +589,7 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
     users: ["docker", "podman"],
   },
   {
-    re: /(?:~|\$HOME|\$\{HOME\}|\/home\/[^/\s]+)\/\.(?:npmrc|pypirc)\b/,
+    re: /(?:~|\$HOME|\$\{HOME\}|\/home\/[^/\s]+)\/\.(?:npmrc|pypirc)\b(?!\.(?:example|sample|template)\b)/,
     label: "package registry credentials",
     users: ["npm", "pnpm", "yarn", "twine", "pip"],
   },
@@ -773,6 +781,14 @@ function secretPathViolation(segment: string): string | null {
   const mention = argv.length === 1 && !/[<$`]/.test(segment);
   const cmd = baseName(argv[0]);
   if (/^[ef]?grep$/.test(cmd) && !/\$\(|`/.test(segment) && grepNamesOnly(argv)) return null;
+  // A literal first search pattern is data. Continue checking every file operand.
+  if (
+    /^(?:rg|[ef]?grep)$/.test(cmd) &&
+    argv[1] &&
+    !argv[1].startsWith("-") &&
+    !/[<>$`]/.test(segment)
+  )
+    segment = argv.slice(2).join(" ");
   // `echo "$(cat .env)"` stays one segment (quoted), so a substitution or input redirect
   // inside a list-only command still reads the file.
   const listOnly = LIST_ONLY.has(cmd) && !/\$\(|`|</.test(segment);
@@ -1029,6 +1045,18 @@ export function evaluateCommand(rawCommand: string, cwd: string): Verdict | null
       else if (to !== undefined && to !== "-") dir = expandPath(to, dir);
       continue;
     }
+    const [program, ...diskArgs] = programWords(segment);
+    const cmd = baseName(program ?? "");
+    if (
+      /^mkfs(?:\..+)?$/.test(cmd) ||
+      (cmd === "dd" && diskArgs.some((a) => a.startsWith("of=/dev/"))) ||
+      (cmd === "fdisk" &&
+        diskArgs.some((a) => a.startsWith("/dev/")) &&
+        !diskArgs.some((a) => ["-l", "--list", "-x", "--list-details"].includes(a)))
+    )
+      denies.push("Refusing a disk write or filesystem format.");
+    else if (cmd === "dd" || cmd === "fdisk")
+      asks.push("Check the input and output before running " + cmd + ".");
     const rm = rmViolation(segment, dir);
     if (rm) denies.push(`Refusing a catastrophic delete: ${rm}. Delete specific paths instead.`);
     const args = gitArgs(segment);
