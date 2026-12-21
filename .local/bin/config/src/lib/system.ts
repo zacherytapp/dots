@@ -18,6 +18,7 @@ export function enableService(ctx: Context, ...units: string[]): void {
 }
 
 export function setHostname(ctx: Context): void {
+  if (!ctx.settings.hostname) return;
   if (skipInContainer(ctx, `hostnamectl set-hostname ${ctx.settings.hostname}`)) return;
   run("hostnamectl", ["set-hostname", ctx.settings.hostname]);
 }
