@@ -208,7 +208,6 @@ realtime-privileges
 rebuild-detector
 reflector
 remmina
-rex
 ripgrep
 rsync
 ruby

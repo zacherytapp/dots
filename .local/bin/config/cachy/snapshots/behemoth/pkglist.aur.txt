@@ -1,0 +1,13 @@
+1password
+1password-cli
+bluebubbles-bin
+burpsuite
+google-chrome
+hex-bin
+orca-ide-bin
+slack-desktop
+spotify
+t3code-bin
+ttf-ms-fonts
+visual-studio-code-bin
+zoom
