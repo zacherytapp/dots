@@ -82,6 +82,9 @@ function commandWords(command: string, home: string): string[] {
   return words.slice(i);
 }
 
+/** Shell syntax that starts a compound command: there is no single program to look for. */
+const SHELL_SYNTAX = /^(?:if|for|while|until|case|\{|!|\[\[?|\(.*)$/;
+
 const INTERPRETERS = new Set(["node", "bash", "sh", "zsh", "python3", "python", "deno", "bun"]);
 
 /** What a hook command needs: its program, and the script file it runs (if any). */
@@ -91,7 +94,7 @@ export function commandNeeds(
 ): { program: string; script: string | null } | null {
   const words = commandWords(command, home);
   const program = words[0];
-  if (!program) return null;
+  if (!program || SHELL_SYNTAX.test(program)) return null;
   const base = program.slice(program.lastIndexOf("/") + 1);
   if (INTERPRETERS.has(base)) {
     // `bash -c '…'`, `node -e '…'`: the next word is inline code, not a file.

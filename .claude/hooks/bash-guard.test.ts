@@ -220,7 +220,8 @@ describe("asks", () => {
     "git checkout .",
     "git restore src/app.ts",
     "git stash drop",
-    "git branch -D feature",
+    "git branch -D main",
+    "git branch -D release/1.2",
   ];
   for (const command of cases) {
     test(command, () => assert.equal(decide(command), "ask"));
@@ -250,6 +251,20 @@ describe("allows ordinary commands", () => {
     "git reset HEAD~1",
     "git stash",
     "git branch -d merged",
+    "git branch -D feature",
+    'git branch -q -D "$b"',
+    "git reset --keep origin/main",
+    "grep -c FORGEJO_TOKEN .env",
+    "grep -oE '^[A-Z_]+=' .env",
+    "ls -la .env 2>/dev/null",
+    'find . -maxdepth 3 -name ".env"',
+    "rm .env",
+    "ln -s ../app/.env .env",
+    "sed -i 's|^PORT=.*|PORT=1|' .env",
+    "grep -v '^SECRET=' example.env > .env",
+    "jq '.env' .claude/settings.json",
+    'grep -nE "task |curl|go |python|ss " scripts/dev.sh',
+    "python3 - <<'EOF'\np='a.go'\ns=open(p).read()\ns=s.replace('WriteFile(\".env\", x','Join(d, \".env\"')\nEOF",
     "grep -r dangerously-skip-permissions docs/",
     "echo 'webhooks are configured in the dashboard'",
   ];
@@ -258,6 +273,75 @@ describe("allows ordinary commands", () => {
       assert.equal(decide(command), "allow", JSON.stringify(evaluateCommand(command, project))),
     );
   }
+});
+
+describe("credential reads that resemble the allowed ones", () => {
+  for (const command of [
+    "grep TOKEN .env",
+    "grep -o 'TOKEN=.*' .env",
+    "grep -oE '^[A-Z_]+=.*' .env",
+    'grep -c x "$(cat .env)"',
+    "sed -n p .env",
+    "cat .env > copy.txt",
+    "cat < .env",
+    "ln -s .env plain.txt",
+    "find . -name .env -exec cat {} +",
+    "jq -Rs . .env",
+    "jq '.env' .env",
+    "python3 - <<'EOF'\nprint(open('.env').read())\nEOF",
+    "python3 - <<'EOF'\np = '.env'\nprint(open(p).read())\nEOF",
+    "node <<'EOF'\nconsole.log(fs.readFileSync('.env', 'utf8'))\nEOF",
+  ])
+    test(command, () => assert.equal(decide(command), "deny"));
+});
+
+describe("scratch folders", () => {
+  const scratch = join(project, ".tmp", "spec");
+  test("the working directory may be deleted inside .tmp only", () => {
+    assert.equal(decide(`rm -rf ${scratch}`, scratch), "allow");
+    assert.equal(decide("rm -rf ../iso-*.json", scratch), "allow");
+    assert.equal(decide("rm -rf ../*", scratch), "deny");
+    assert.equal(decide(`rm -rf ${project}`, scratch), "deny");
+    assert.equal(decide("rm -rf ../../*.ts", scratch), "deny");
+  });
+});
+
+describe("git commands with nothing to lose", () => {
+  const repo = mkdtempSync(join(tmpdir(), "bash-guard-git-"));
+  after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+  git("init", "-q");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "test");
+  git("config", "commit.gpgsign", "false");
+  writeFileSync(join(repo, "a.ts"), "1\n");
+  writeFileSync(join(repo, "b.ts"), "1\n");
+  git("add", ".");
+  git("commit", "-qm", "init");
+
+  test("asks only when uncommitted changes would be lost", () => {
+    for (const c of ["git reset --hard HEAD", "git checkout -- a.ts", "git restore a.ts"])
+      assert.equal(decide(c, repo), "allow", c);
+    writeFileSync(join(repo, "a.ts"), "2\n");
+    for (const c of ["git reset --hard HEAD", "git checkout -- a.ts", "git checkout ."])
+      assert.equal(decide(c, repo), "ask", c);
+    assert.equal(decide("git checkout -- b.ts", repo), "allow");
+    git("checkout", "--", "a.ts");
+  });
+
+  test("asks when the outcome can't be known", () => {
+    for (const c of [
+      'git checkout -- "$f"',
+      "git stash pop && git checkout -- .",
+      "(cd elsewhere) && git reset --hard",
+      "git -C /no/such/dir reset --hard",
+    ])
+      assert.equal(decide(c, repo), "ask", c);
+    writeFileSync(join(repo, "new.ts"), "x\n");
+    assert.equal(decide("git checkout HEAD -- new.ts", repo), "ask");
+    rmSync(join(repo, "new.ts"));
+  });
 });
 
 describe("commit-time secret scan", () => {
@@ -309,9 +393,22 @@ describe("commit-time secret scan", () => {
 
   test("asks for heuristic matches", () => {
     reset();
-    writeFileSync(join(repo, "fixture.ts"), `const password = "correct-horse-battery-staple";\n`);
+    const random = ["9f3a1c7e", "5b2d8046", "e1f7a3c9"].join("");
+    writeFileSync(join(repo, "app.ts"), `const password = "${random}";\n`);
+    git("add", "app.ts");
+    assert.equal(decide("git commit -m app", repo), "ask");
+  });
+
+  test("a readable passphrase asks in settings files, not in code", () => {
+    const line = 'password: "correct-horse-battery-staple"\n';
+    reset();
+    writeFileSync(join(repo, "fixture.ts"), line);
     git("add", "fixture.ts");
-    assert.equal(decide("git commit -m fixture", repo), "ask");
+    assert.equal(decide("git commit -m fixture", repo), "allow");
+    reset();
+    writeFileSync(join(repo, "config.yaml"), line);
+    git("add", "config.yaml");
+    assert.equal(decide("git commit -m config", repo), "ask");
   });
 
   test("allows a clean commit", () => {

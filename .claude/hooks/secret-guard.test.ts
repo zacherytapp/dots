@@ -281,3 +281,17 @@ describe("performance", () => {
     }
   });
 });
+
+describe("code and fixtures in generic assignments", () => {
+  test("identifiers and readable phrases pass; random values are found", () => {
+    for (const text of [
+      'client_secret: "replace-with-client-secret"',
+      "SecretKey: defaultSigningKeyName",
+      "SESSION_SECRET=local-development-only",
+    ])
+      assert.deepEqual(findSecrets(text), [], text);
+    const random = ["9f3a1c7e", "5b2d8046", "e1f7a3c9"].join("");
+    assert.equal(findSecrets(`SESSION_SECRET=${random}`).length, 1);
+    assert.equal(findSecrets(`client_secret: "${random}"`).length, 1);
+  });
+});

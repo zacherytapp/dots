@@ -47,9 +47,16 @@ interface Detector {
 const PLACEHOLDER =
   /^(?:x+|\*+|\.+|-+|_+|0+|1234.*|changeme|change_me|password|passw(?:or)?d|pass|secret|example|sample|dummy|test|fake|redacted|placeholder|postgres(?:ql)?|mysql|root|admin|guest|user|your[_-]?\w*|<[^>]*>|\{\{.*\}\}|\$\{.*\}|\$\w+|%\w+%|null|none|undefined|true|false)$/i;
 
+/**
+ * 1Password secret reference (`op://vault/item/field`): names where a secret lives, not its value.
+ * Only the start is checked, since an unquoted value stops at a space in the vault name.
+ */
+const OP_REFERENCE = /^op:\/\/[^/\s]/i;
+
 function notPlaceholder(value: string): boolean {
   const v = value.trim().replace(/^["']|["']$/g, "");
   if (PLACEHOLDER.test(v)) return false;
+  if (OP_REFERENCE.test(v)) return false;
   if (/^(?:process\.env|os\.environ|env\.|import\.meta\.env|System\.getenv)/.test(v)) return false;
   // `...` / `…` mark an elided value, e.g. a truncated token in docs or logs.
   if (/(?:xxxx|\*\*\*\*|<|>|\$\{|\{\{|your_|_here\b|example|redacted|\.\.\.|…)/i.test(v))
@@ -80,11 +87,46 @@ const SSN_LABEL = /(?:\bssns?|\bss#|social[\s_-]*sec|\bsoc\.?[\s_-]*sec)/i;
 const CARD_LABEL =
   /(?:card|credit|debit|\bcc(?:n|num|number)?(?![a-z])|\bvisa\b|master[\s_-]?card|\bamex\b|american\s+express|payment|\bpan\b)/i;
 
+/** One word of an identifier or phrase: `fake`, `Client`, `ID`, `s`, `v1`, `123`. */
+const WORD = /^(?:[A-Za-z]?[a-z]{2,}|[a-z]|[A-Z]{2,5}|v?\d{1,3})$/;
+
+/**
+ * Values that match a "secret = value" rule but are code or fixtures: identifier paths
+ * (`fake.ClientSecret`), readable phrases (`replace-with-client-secret`), string
+ * concatenation (`"` + pw + `"`) and counting sequences (`0123456789abcdef`). Random
+ * strings almost never split cleanly into words. Only for the generic assignment rules;
+ * vendor token formats don't use it.
+ */
+export function isCodeOrFixture(value: string): boolean {
+  const v = value.trim().replace(/^["']|["']$/g, "");
+  if (/^[`"']\s*\+|\+\s*[`"']$/.test(v)) return true;
+  // A plain URL, e.g. TOKEN_URL=https://idp.example/oauth/token (no query or userinfo).
+  if (/^https?:\/\/[^\s?#@]+$/i.test(v)) return true;
+  if (/0123456789abcdef|abcdef0123456789/i.test(v)) return true;
+  const parts = v.replace(/([a-z])([A-Z])/g, "$1.$2").split(/[._:-]+/);
+  const letters = parts.reduce((n, p) => n + p.length, 0);
+  return parts.length >= 2 && letters / parts.length >= 3 && parts.every((p) => WORD.test(p));
+}
+
+/** The value in a whole `name = "value"` match. */
+export const assignedValue = (match: string): string =>
+  match.replace(/^[^=:]*[=:]\s*/, "").replace(/^["'`]|["'`]$/g, "");
+
 /** Mixed character classes, so ordinary words and identifiers don't count. */
 function looksRandom(value: string): boolean {
-  if (!notPlaceholder(value)) return false;
+  if (!notPlaceholder(value) || isCodeOrFixture(value)) return false;
   const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(value)).length;
   return classes >= 3 || (classes >= 2 && value.length >= 20);
+}
+
+/**
+ * A password in a URL. On a single-label host (`db`, `postgres`: compose and CI services) a
+ * short or plain-word password is a dev default; a generated one is still reported.
+ */
+function isUrlPassword(value: string, host: string): boolean {
+  if (!notPlaceholder(value) || DEV_HOST.test(host)) return false;
+  if (host.includes(".")) return true;
+  return looksRandom(value) || (value.length >= 12 && /\d/.test(value) && /[a-z]/i.test(value));
 }
 
 export function luhn(digits: string): boolean {
@@ -123,17 +165,18 @@ const TEST_CARDS = new Set([
 
 function isCard(raw: string): boolean {
   const d = raw.replace(/[ -]/g, "");
-  if (d.length < 13 || d.length > 19 || TEST_CARDS.has(d) || /^(\d)\1+$/.test(d)) return false;
+  if (d.length < 14 || d.length > 19 || TEST_CARDS.has(d) || /^(\d)\1+$/.test(d)) return false;
   const brand =
-    (/^4/.test(d) && [13, 16, 19].includes(d.length)) ||
+    (/^4/.test(d) && [16, 19].includes(d.length)) ||
     (/^(5[1-5]|2(2[2-9]|[3-6]\d|7[01]|720))/.test(d) && d.length === 16) ||
     (/^3[47]/.test(d) && d.length === 15) ||
     (/^(6011|65|64[4-9])/.test(d) && d.length >= 16) ||
     (/^35(2[89]|[3-8]\d)/.test(d) && d.length >= 16) ||
     (/^3(0[0-5]|[689])/.test(d) && d.length === 14);
-  // Separators must be consistent (all spaces, all dashes, or none).
-  const seps = new Set(raw.replace(/\d/g, ""));
-  return brand && seps.size <= 1 && luhn(d);
+  // Ungrouped, or grouped as printed on cards with one separator. Anything else is an id, e.g.
+  // the tail of a UUID (`4444-555555555555`).
+  const grouped = /^(?:\d+|\d{4}([ -])(?:\d{4}\1\d{4}\1\d{4}(?:\1\d{3})?|\d{6}\1\d{4,5}))$/;
+  return brand && grouped.test(raw) && luhn(d);
 }
 
 const IBAN_LENGTHS: Record<string, number> = {
@@ -311,7 +354,7 @@ export const DETECTORS: Detector[] = [
     severity: "high",
     re: /\b(?!force:)[a-z][a-z0-9+.-]{1,20}:\/\/[^/\s:@'"]+:([^/\s:@'"]{3,})@([A-Za-z0-9.-]+)/dgi,
     group: 1,
-    validate: (v, m) => notPlaceholder(v) && !DEV_HOST.test(m[2] ?? ""),
+    validate: (v, m) => isUrlPassword(v, m[2] ?? ""),
   },
   // --- Salesforce ---
   {
@@ -379,7 +422,7 @@ export const DETECTORS: Detector[] = [
     re: p.re,
     validate:
       p.id === "guardrails.secret-like-variable-assignment"
-        ? (v, m) => notPlaceholder(v) && !isCallAfter(m)
+        ? (v, m) => notPlaceholder(v) && !isCodeOrFixture(assignedValue(v)) && !isCallAfter(m)
         : notPlaceholder,
   })),
   {

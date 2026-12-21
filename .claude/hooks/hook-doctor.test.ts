@@ -54,6 +54,10 @@ describe("helpers", () => {
       script: null,
     });
   });
+  test("commandNeeds skips compound shell commands", () => {
+    assert.equal(commandNeeds('if [ -z "$HOME" ]; then exit 0; fi', "/h"), null);
+    assert.equal(commandNeeds("[ -f /x ] && /x", "/h"), null);
+  });
   test("hookCommands walks every event and group", () => {
     const cmds = hookCommands({
       hooks: {

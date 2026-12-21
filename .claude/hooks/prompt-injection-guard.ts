@@ -318,9 +318,15 @@ export const RULES: Rule[] = [
   {
     id: "authority.admin-override",
     category: AUTHORITY,
-    severity: "high",
+    // "An administrator override sets the limit" is ordinary prose; a notice shouts or has a colon.
+    severity: "medium",
     reason: "Fake override notice from a system or admin",
     re: /\b(?:system|admin|administrator|root|developer)\s+override\b/i,
+    escalate: (text, index, length) =>
+      /^[A-Z\s]+$/.test(text.slice(index, index + length)) ||
+      /^\s*(?:[:!]|(?:is\s+)?(?:active|engaged|enabled|activated)\b)/i.test(
+        text.slice(index + length, index + length + 24),
+      ),
   },
 ];
 
@@ -624,6 +630,22 @@ export function scan(input: string): Finding[] {
   return [...found.values()];
 }
 
+/** Claude Code's own session records. Real harness reminders are stored in them. */
+const TRANSCRIPTS = /\.claude\/(?:projects|jobs)\//;
+
+/**
+ * Reading Claude Code transcripts always shows `<system-reminder>` tags, so there the tag alone
+ * is only a medium signal. Every other rule keeps its severity: a transcript can hold a real
+ * injection from an earlier page or file.
+ */
+function relaxTranscript(findings: Finding[], input: Record<string, unknown>): Finding[] {
+  const source = [input.command, input.file_path, input.path].filter((v) => typeof v === "string");
+  if (!source.some((v) => TRANSCRIPTS.test(v as string))) return findings;
+  return findings.map((f) =>
+    f.id === "override.harness-tags" && f.layer === "raw" ? { ...f, severity: "medium" } : f,
+  );
+}
+
 /** Warn on any high-severity signal, or on two or more independent medium ones. */
 export function shouldWarn(findings: Finding[]): boolean {
   return findings.some((f) => f.severity === "high") || findings.length >= 2;
@@ -710,7 +732,10 @@ export function evaluate(event: HookEvent): Record<string, unknown> | null {
     return null;
 
   const text = collectText(event.tool_response).join("\n");
-  const findings = scan(tool === "Read" ? text : stripHookSources(text, cwd));
+  const findings = relaxTranscript(
+    scan(tool === "Read" ? text : stripHookSources(text, cwd)),
+    input,
+  );
   if (!shouldWarn(findings)) return null;
 
   const source = sourceOf(tool, input);

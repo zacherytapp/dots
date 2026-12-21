@@ -92,6 +92,54 @@ describe("no false positives", () => {
   }
 });
 
+describe("1Password references", () => {
+  for (const text of [
+    "OPENAI_API_KEY=op://Private/OpenAI/credential",
+    "API_TOKEN=op://Team Vault 1/GitHub/credential",
+    'password: "op://Private/abcd1234EFGH/password"',
+    "TOTP_SECRET=op://Private/GitHub/one-time?attribute=otp",
+  ])
+    test(text, () => assert.deepEqual(ids(text), []));
+
+  test("a real value next to a reference is still found", () => {
+    const text = `A_TOKEN=op://Private/GitHub/token\nB_TOKEN=${j("q8Z", "w2Lm9", "Xv4Rt")}\n${F.github}`;
+    assert.deepEqual(ids(text), ["secret.env-assignment", "secret.github-token"]);
+  });
+
+  test("a password in an op:// style URL is still found", () => {
+    assert.deepEqual(ids(j("op://admin:", "S3cr", "etPa55", "@db.internal/x")), [
+      "secret.url-password",
+    ]);
+  });
+});
+
+describe("code and fixtures", () => {
+  for (const text of [
+    "ClientSecret: s.fake.ClientSecret,",
+    "ClientSecret: strings.TrimSpace(in.ClientSecret),",
+    'ClientSecret: "replace-with-client-secret"',
+    'password: "a-brand-new-passphrase"',
+    '{"password":"`+testPassword+`"}',
+    j('secret = "accs_', "0123456789abcdef", "0123456789abcdef", '"'),
+    "SecretKey: defaultSigningKeyName",
+    j("postgres://postgres:", "authcore", "@db:5432/postgres"),
+    "id 11111111-2222-3333-4444-555555555555",
+  ])
+    test(text, () => assert.deepEqual(ids(text), []));
+
+  test("random values in the same positions are still found", () => {
+    const hex = j("9f3a1c7e", "5b2d8046", "e1f7a3c9", "4d6b0258");
+    const mixed = j("kQzRtWxY", "bNmLpVcD", "hGjFsAeU");
+    for (const v of [hex, mixed, j("GOCSPX-", "x7Kd9", "Lq2Vb4", "Tn8Rw")]) {
+      assert.ok(ids(`client_secret: ${v}`).includes("secret.client-secret"), v);
+      assert.ok(ids(`password = "${v}"`).includes("secret.assignment"), v);
+    }
+    assert.ok(ids(`postgres://app:${hex}@db/app`).includes("secret.url-password"));
+    const word = j("postgres://app:", "authcore", "@db.acme.io/app");
+    assert.ok(ids(word).includes("secret.url-password"));
+  });
+});
+
 describe("claude-guardrails detectors", () => {
   test("upstream token formats this table lacked are high", () => {
     const xprv = j("xprv", "9s21ZrQH143K".repeat(9).slice(0, 107));

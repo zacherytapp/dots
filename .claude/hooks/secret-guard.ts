@@ -35,6 +35,7 @@
 import { findMnemonic, SECRET_PATTERNS } from "./lib/guardrails-patterns.ts";
 import type { GuardrailsPattern } from "./lib/guardrails-patterns.ts";
 import { isHarnessDelivery, runHook } from "./lib/hook-io.ts";
+import { assignedValue, isCodeOrFixture } from "./lib/sensitive-patterns.ts";
 
 export type Confidence = "high" | "heuristic";
 
@@ -268,6 +269,13 @@ export const SECRET_RULES: SecretRule[] = [
   ...SECRET_PATTERNS.map(guardrailsRule),
 ].sort((a, b) => Number(a.confidence !== "high") - Number(b.confidence !== "high"));
 
+/** Generic `name = value` rules, whose values are often identifiers or readable fixtures. */
+const ASSIGNMENT_RULES = new Set([
+  "quoted-assignment",
+  "env-assignment",
+  "guardrails.secret-like-variable-assignment",
+]);
+
 /** Values that are clearly references or placeholders, not real secrets. */
 const PLACEHOLDER =
   /example|your|placeholder|changeme|change_me|dummy|sample|redacted|xxxx|\*\*\*|\.\.\.|…|<[^>]*>|\$\{|\$\(|^\$|^ENC\[|process\.env|os\.environ|getenv|secrets\.|vault:|op:\/\//i;
@@ -282,7 +290,12 @@ function redact(value: string): string {
  * BIP-39 mnemonics are checked for prompts only: in commits they mostly match
  * docs, fixtures and the wordlist itself (upstream makes the same call).
  */
-export function findSecrets(text: string, scope: "prompt" | "commit" = "prompt"): SecretFinding[] {
+export function findSecrets(
+  text: string,
+  scope: "prompt" | "commit" = "prompt",
+  /** Report readable phrases and identifiers too (see isCodeOrFixture). */
+  strict = false,
+): SecretFinding[] {
   const findings: SecretFinding[] = [];
   const claimed: [number, number][] = [];
   for (const rule of SECRET_RULES) {
@@ -292,6 +305,12 @@ export function findSecrets(text: string, scope: "prompt" | "commit" = "prompt")
     for (const match of text.matchAll(rule.re)) {
       const value = (rule.group && match[rule.group]) || match[0];
       if (PLACEHOLDER.test(value) || /^(.)\1+$/.test(value)) continue;
+      if (
+        !strict &&
+        ASSIGNMENT_RULES.has(rule.id) &&
+        isCodeOrFixture(rule.group ? value : assignedValue(value))
+      )
+        continue;
       const start = match.index;
       const end = start + match[0].length;
       if (claimed.some(([s, e]) => start < e && s < end)) continue;

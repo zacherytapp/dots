@@ -22,7 +22,10 @@
  * Asked (the user confirms in the permission prompt):
  *  - force or destructive git push;
  *  - git commands that discard uncommitted work (reset --hard, clean -f,
- *    checkout/restore of paths, stash drop/clear);
+ *    checkout/restore of paths, stash drop/clear); the reset, checkout and
+ *    restore checks pass when git status shows nothing to lose;
+ *  - force-deleting a main or release branch (other branches can be restored
+ *    from the reflog);
  *  - `git commit` whose diff has a heuristic secret match;
  *  - rm, rmdir, shred, unlink, chmod and chown. These used to be settings.json
  *    `ask` rules, but an ask rule prompts even in auto mode; this check is
@@ -413,6 +416,12 @@ const DOWNLOADERS = String.raw`curl|wget|fetch`;
 /** The interpreter runs its program from stdin: no arguments, or only "-", "-s" or "--". */
 const FROM_STDIN = String.raw`\s*(?:$|[;&|)]|\s-(?:-|s)?(?=\s|$))`;
 
+/** The first PIPE_TO_SHELL rule also needs a real downloader word, not one in a grep pattern. */
+const runsDownloader = (groups: string[][]) =>
+  groups.some((pipeline) =>
+    pipeline.some((s) => words(s).some((w) => /^(?:curl|wget|fetch)$/.test(baseName(w)))),
+  );
+
 const PIPE_TO_SHELL = [
   new RegExp(String.raw`\b(?:${DOWNLOADERS})\b[^\n;&]*\|\s*(?:${SHELLS})(?=${FROM_STDIN})`),
   new RegExp(String.raw`(?:^|[\s;&|(])(?:${SHELLS})\s+(?:-\S+\s+)*<\(\s*(?:${DOWNLOADERS})\b`),
@@ -561,7 +570,7 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
   },
   {
     re: /(?:^|[\s/"'=])\.env(?:\.(?:local|production|prod|staging|development|dev)(?:\.local)?)?(?=$|[\s"';|&)])/,
-    label: "a .env file",
+    label: "a .env file", // ENV_LABEL
     users: ["dotenv", "dotenvx", "docker", "direnv", "cp", "mv", "source", "."],
   },
 ];
@@ -612,6 +621,14 @@ const SYSTEM_DIRS = [
   "/var",
 ];
 
+/**
+ * Inside a project's scratch folder (`…/.tmp/x`), and not a repository or worktree of its own:
+ * safe to delete even when it is the working directory.
+ */
+function isScratch(path: string): boolean {
+  return /\/\.tmp\/./.test(path) && !isWithin(HOME, path) && !existsSync(join(path, ".git"));
+}
+
 function rmViolation(segment: string, cwd: string): string | null {
   const argv = commandWords(segment);
   if (argv.length === 0 || baseName(argv[0]) !== "rm") return null;
@@ -638,7 +655,9 @@ function rmViolation(segment: string, cwd: string): string | null {
       const protectedHit =
         SYSTEM_DIRS.includes(parent) ||
         isWithin(HOME, parent) ||
-        (isWithin(cwd, parent) && parent !== cwd) ||
+        (isWithin(cwd, parent) &&
+          parent !== cwd &&
+          (/^\.?[*?]+$/.test(last) || !isScratch(join(parent, "x")))) ||
         (/^\.?[*?]+$/.test(last) && existsSync(join(parent, ".git")));
       if (protectedHit) return `rm -r ${arg} (globs in ${parent})`;
       continue;
@@ -647,8 +666,85 @@ function rmViolation(segment: string, cwd: string): string | null {
     const protectedHit =
       SYSTEM_DIRS.includes(target) ||
       isWithin(HOME, target) || // $HOME or one of its ancestors
-      isWithin(cwd, target); // the working directory or one of its ancestors
+      (isWithin(cwd, target) && !isScratch(target)); // the working directory or one of its ancestors
     if (protectedHit) return `rm -r ${arg} (resolves to ${target})`;
+  }
+  return null;
+}
+
+const ENV_LABEL = "a .env file";
+
+/** grep that prints no values: counts, file names, or only upper-case variable names. */
+function grepNamesOnly(argv: string[]): boolean {
+  const flags = argv.slice(1).filter((a) => a.startsWith("-"));
+  if (flags.some((f) => /^-[A-Za-z]*[cqlL]/.test(f) || /^--(?:count|quiet|files-with)/.test(f)))
+    return true;
+  if (!flags.some((f) => /^-[A-Za-z]*o/.test(f))) return false;
+  const pattern = argv.slice(1).find((a) => !a.startsWith("-")) ?? "";
+  return pattern.split(/\\?\|/).every((p) => /^\^(?:\[A-Z_\][*+]?|[A-Z_])+=?$/.test(p));
+}
+
+/** Commands that name a .env file without printing it. */
+function envFileUnread(cmd: string, argv: string[]): boolean {
+  switch (cmd) {
+    case "rm":
+    case "unlink":
+      return true; // deleting is covered by the rm confirmation
+    case "find":
+      return !argv.some((a) => /^-(?:exec|ok)/.test(a));
+    case "sed":
+      return argv.some((a) => /^(?:-[A-Za-z]*i|--in-place)/.test(a));
+    case "jq": {
+      // `jq '.env' settings.json` selects a key; the filter is the first plain argument.
+      const [filter, ...files] = argv.slice(1).filter((a) => !a.startsWith("-"));
+      return /^\.env/.test(filter ?? "") && !files.some((f) => /(?:^|\/)\.env/.test(f));
+    }
+    case "ln": // a link that is itself named .env is still guarded
+      return /(?:^|\/)\.env$/.test(argv.at(-1) ?? "");
+    default:
+      return false;
+  }
+}
+
+/**
+ * Take heredoc bodies fed to an interpreter (`python3 - <<'EOF'`) out of the command. They are
+ * programs, not shell, and usually edit files whose text mentions `.env`.
+ */
+function splitScripts(command: string): { shell: string; scripts: string[] } {
+  const lines = command.split("\n");
+  const shell: string[] = [];
+  const scripts: string[] = [];
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i++];
+    shell.push(line);
+    const op = /(?<!<)<<(-?)\s*(["'])([A-Za-z_][\w-]*)\2/.exec(line);
+    if (!op) continue;
+    const owner = programWords(segments(line.slice(0, op.index)).at(-1) ?? "")[0];
+    if (!owner || !INTERPRETER.test(baseName(owner))) continue;
+    const end = lines.findIndex((l, n) => n >= i && (op[1] ? l.replace(/^\t+/, "") : l) === op[3]);
+    if (end < 0) continue;
+    scripts.push(lines.slice(i, end).join("\n"));
+    i = end;
+  }
+  return { shell: shell.join("\n"), scripts };
+}
+
+/** A script that names a credential file; for .env, one that opens it or keeps its path in a variable. */
+function scriptReadsSecret(script: string): string | null {
+  for (const { re, label } of SECRET_PATHS) {
+    // Only .env is common in code and docs; any mention of the other files counts.
+    if (label !== ENV_LABEL) {
+      if (re.test(script)) return label;
+      continue;
+    }
+    const path = re.source;
+    const read = new RegExp(
+      String.raw`\b(?:open|read\w*|Path|load_dotenv)\s*\([^\n]{0,80}?(?:${path})` +
+        String.raw`|\b(?:cat|grep|head|tail|source|cp|base64)["',\s]+[^\n]{0,80}?(?:${path})` +
+        String.raw`|^(?:(?:const|let|var)\s+)?\w+\s*=\s*(?:["'][^"'\n]*)??(?:${path})`,
+      "m",
+    );
+    if (read.test(script)) return label;
   }
   return null;
 }
@@ -656,12 +752,20 @@ function rmViolation(segment: string, cwd: string): string | null {
 function secretPathViolation(segment: string): string | null {
   const argv = commandWords(segment);
   if (argv.length === 0) return null;
+  // One word is a path mentioned on its own (`` `.env` `` in prose), not a command reading it.
+  const mention = argv.length === 1 && !/[<$`]/.test(segment);
   const cmd = baseName(argv[0]);
+  if (/^[ef]?grep$/.test(cmd) && !/\$\(|`/.test(segment) && grepNamesOnly(argv)) return null;
   // `echo "$(cat .env)"` stays one segment (quoted), so a substitution or input redirect
   // inside a list-only command still reads the file.
   const listOnly = LIST_ONLY.has(cmd) && !/\$\(|`|</.test(segment);
   for (const { re, label, users } of SECRET_PATHS) {
-    if (!re.test(label === SSH_KEY_LABEL ? withoutSshIdentities(segment, cmd) : segment)) continue;
+    let text = label === SSH_KEY_LABEL ? withoutSshIdentities(segment, cmd) : segment;
+    // Writing a .env file (`… > .env`) doesn't read it.
+    if (label === ENV_LABEL) text = text.replace(/>>?\s*(?:"[^"]*"|'[^']*'|[^\s;&|"']+)/g, " ");
+    if (!re.test(text)) continue;
+    if (label === ENV_LABEL && mention) continue;
+    if (label === ENV_LABEL && !/\$\(|`|</.test(text) && envFileUnread(cmd, argv)) continue;
     if (listOnly || users.includes(cmd)) continue;
     if (cmd === "git" && label !== "stored git credentials") continue;
     return label;
@@ -714,9 +818,8 @@ function gitAsk(args: string[]): string | null {
         ? "a force or destructive git push"
         : null;
     case "reset":
-      return has("--hard", "--merge", "--keep")
-        ? "git reset that discards uncommitted changes"
-        : null;
+      // --keep refuses to run rather than lose local changes.
+      return has("--hard", "--merge") ? "git reset that discards uncommitted changes" : null;
     case "clean":
       return shortHas("f") || has("--force") ? "git clean that deletes untracked files" : null;
     case "checkout": {
@@ -735,11 +838,44 @@ function gitAsk(args: string[]): string | null {
     case "stash":
       return rest[0] === "drop" || rest[0] === "clear" ? `git stash ${rest[0]}` : null;
     case "branch":
-      return has("-D") || (has("-d", "--delete") && has("-f", "--force"))
-        ? "force-deleting a git branch"
+      return (has("-D") || (has("-d", "--delete") && has("-f", "--force"))) &&
+        rest.some((a) => /^(?:main|master|develop|trunk|production|release(?:[/-].*)?)$/.test(a))
+        ? "force-deleting a main or release branch"
         : null;
     default:
       return null;
+  }
+}
+
+/**
+ * True when a reset, checkout or restore that would discard uncommitted work has none to
+ * discard. Any doubt (shell expansion, another git dir, git failing) counts as false.
+ */
+function nothingToLose(segment: string, args: string[], dir: string): boolean {
+  const [sub, ...rest] = args;
+  let paths: string[];
+  if (sub === "reset") paths = [];
+  else if (sub === "checkout") {
+    const dashdash = rest.indexOf("--");
+    if (dashdash >= 0) paths = rest.slice(dashdash + 1);
+    else paths = rest.includes(".") ? ["."] : [];
+  } else if (sub === "restore") {
+    paths = rest.filter((a) => !a.startsWith("-"));
+    if (paths.length === 0) return false;
+  } else return false;
+  if (/[$`*?{}]|--git-dir|--work-tree|GIT_/.test(segment)) return false;
+  // Untracked files survive a reset; a checkout from another commit can overwrite them.
+  const untracked = sub === "reset" ? "no" : "normal";
+  try {
+    const status = execFileSync(
+      "git",
+      // prettier-ignore
+      ["--no-optional-locks", "-C", dir, "status", "--porcelain", `--untracked-files=${untracked}`, "--", ...paths],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000 },
+    );
+    return status.trim() === "";
+  } catch {
+    return false;
   }
 }
 
@@ -785,11 +921,15 @@ export function addedLines(diff: string): Map<string, string[]> {
   return files;
 }
 
+/** Settings files, where a readable passphrase may be the real one; code and docs hold fixtures. */
+const CONFIG_FILE =
+  /(?:^|\/)\.env(?:\.|$)|\.(?:env|ya?ml|toml|json|ini|conf|cfg|properties|tfvars)$/i;
+
 export function commitSecrets(diff: string): Verdict | null {
   const hits: string[] = [];
   let high = false;
   for (const [file, lines] of addedLines(diff)) {
-    const findings = findSecrets(lines.join("\n"), "commit");
+    const findings = findSecrets(lines.join("\n"), "commit", CONFIG_FILE.test(file));
     if (findings.length === 0) continue;
     high ||= findings.some((f) => f.confidence === "high");
     hits.push(`${file}:\n${formatFindings(findings).replace(/^/gm, "  ")}`);
@@ -831,7 +971,7 @@ export function evaluateCommand(rawCommand: string, cwd: string): Verdict | null
   const denies: string[] = [];
   const asks: string[] = [];
 
-  if (PIPE_TO_SHELL.some((re) => re.test(command))) {
+  if (PIPE_TO_SHELL.some((re, n) => re.test(command) && (n > 0 || runsDownloader(groups)))) {
     denies.push(
       "Piping or substituting a download straight into a shell or interpreter. Download to a file, show it to the user, and let them run it.",
     );
@@ -849,7 +989,20 @@ export function evaluateCommand(rawCommand: string, cwd: string): Verdict | null
   }
 
   let commitVerdict: Verdict | null = null;
+  const { shell, scripts } = splitScripts(command);
+  const secrets = [
+    ...pipelines(shell).flat().map(secretPathViolation),
+    ...scripts.map(scriptReadsSecret),
+  ].filter((s) => s !== null);
+  for (const secret of new Set(secrets))
+    denies.push(
+      `The command reads ${secret}. Don't read or move credentials; ask the user if this is really needed.`,
+    );
+
   let dir = cwd;
+  // `cd -`, a cd inside a subshell, or a stash brought back first: git status now says nothing
+  // reliable about the state when the git command runs.
+  const unsure = /\bcd\s+-(?=\s|$|[;&|)])|\(\s*cd\s|\bstash\s+(?:pop|apply)\b/.test(command);
   for (const segment of all) {
     const argv = commandWords(segment);
     if (argv[0] === "cd" || argv[0] === "pushd") {
@@ -861,14 +1014,10 @@ export function evaluateCommand(rawCommand: string, cwd: string): Verdict | null
     }
     const rm = rmViolation(segment, dir);
     if (rm) denies.push(`Refusing a catastrophic delete: ${rm}. Delete specific paths instead.`);
-    const secret = secretPathViolation(segment);
-    if (secret)
-      denies.push(
-        `The command reads ${secret}. Don't read or move credentials; ask the user if this is really needed.`,
-      );
     const args = gitArgs(segment);
     const ask = args && gitAsk(args);
-    if (ask) asks.push(`This runs ${ask}. Confirm before it runs.`);
+    if (ask && (unsure || !nothingToLose(segment, args, gitDir(segment, dir))))
+      asks.push(`This runs ${ask}. Confirm before it runs.`);
     commitVerdict ??= commitScan(segment, dir);
   }
   if (commitVerdict?.decision === "deny") denies.push(commitVerdict.reason);
