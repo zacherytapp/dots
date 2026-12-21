@@ -82,6 +82,8 @@
       "Bash(opencode auth export:*)",
       "Read(~/.local/share/opencode/auth.json)",
       "Read(~/.local/share/opencode/opencode*.db*)",
+      "Read(~/.gemini/**/*-oauth-token*)",
+      "Read(~/.t3/userdata/providers/antigravity/**/*-oauth-token*)",
       "Read(~/.git-credentials)",
       "Read(~/.netrc)",
       "Read(~/.config/gh/hosts.yml)",

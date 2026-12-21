@@ -565,6 +565,12 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
     label: "OpenCode credentials",
     users: [],
   },
+  {
+    // the terminal's login in ~/.gemini, and T3 Code's own profile per provider
+    re: /\b(?:antigravity|jetski-standalone)-oauth-token/,
+    label: "Antigravity credentials",
+    users: [],
+  },
   { re: /\.git-credentials\b/, label: "stored git credentials", users: ["git"] },
   { re: /(?:~|\$HOME|\$\{HOME\}|\/home\/[^/\s]+)\/\.netrc\b/, label: "a .netrc file", users: [] },
   { re: /\.config\/gh\/hosts\.yml\b/, label: "GitHub CLI tokens", users: ["gh"] },

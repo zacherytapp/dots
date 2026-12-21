@@ -33,6 +33,7 @@ export FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS \
 
 source ~/.config/zsh/worktrees.zsh
 [[ -r ~/.config/zsh/claude-accounts.zsh ]] && source ~/.config/zsh/claude-accounts.zsh
+[[ -r ~/.config/zsh/antigravity.zsh ]] && source ~/.config/zsh/antigravity.zsh
 
 # juliaup completions; its PATH is in ~/.zshenv (juliaup's modifypath is off so it
 # never rewrites these files with absolute paths)

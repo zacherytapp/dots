@@ -197,6 +197,11 @@ describe("denies", () => {
     ["jq . ~/.local/share/opencode/auth.json", "opencode v1 credentials"],
     ["sqlite3 ~/.local/share/opencode/opencode.db .dump", "opencode v2 credentials"],
     ["cp ~/.local/share/opencode/opencode.db-wal /tmp/k", "opencode v2 write-ahead log"],
+    ["cat ~/.gemini/antigravity-cli/antigravity-oauth-token-unified", "antigravity credentials"],
+    [
+      "jq . ~/.t3/userdata/providers/antigravity/x/antigravity-acp/antigravity-oauth-token",
+      "t3 antigravity credentials",
+    ],
     ["cp ~/age-key.txt /tmp/k", "age key"],
     ["gpg --export-secret-keys | cat ~/gpg-secret.asc", "gpg secret"],
     ["cat .env", ".env"],
