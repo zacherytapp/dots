@@ -1,16 +1,24 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { evaluate as salesforce } from "../../../../.claude/hooks/sf-cli-guard.ts";
+import { evaluate as soql } from "../../../../.claude/hooks/soql-guard.ts";
 import { resolve } from "node:path";
 import { sensitivePath, mcpTargets } from "./resources.ts";
 import { policies } from "./config.ts";
 import { denialReason, DEFAULT_OPTIONS } from "../../../../.claude/hooks/organize-guard.ts";
-import { collectStrings } from "../../../../.claude/hooks/lib/hook-io.ts";
+import { collectStrings, isRecord } from "../../../../.claude/hooks/lib/hook-io.ts";
 import { sensitive } from "./data.ts";
 import { shellCheck } from "./shell.ts";
 
 export async function gate(
   toolName: string,
   input: Record<string, unknown>,
-  ctx: ExtensionContext,
+  ctx: {
+    cwd: string;
+    hasUI: boolean;
+    ui: {
+      notify(message: string, level: "warning"): void;
+      confirm(title: string, message: string): Promise<boolean>;
+    };
+  },
 ) {
   try {
     const targets =
@@ -43,6 +51,16 @@ export async function gate(
       const verdict = shellCheck(command, cwd);
       if (verdict?.decision === "deny") return verdict.reason;
       if (verdict) ask += verdict.reason + "\n";
+      if (policies.shell) {
+        const event = { tool_name: "Bash", tool_input: { command }, cwd };
+        for (const check of [salesforce, soql]) {
+          const output = check(event)?.hookSpecificOutput;
+          if (!isRecord(output)) continue;
+          if (output.permissionDecision === "ask") ask += output.permissionDecisionReason + "\n";
+          else if (typeof output.additionalContext === "string")
+            ctx.ui.notify(output.additionalContext, "warning");
+        }
+      }
     }
     const hit = sensitive(collectStrings(input).join("\n"));
     if (hit?.high)

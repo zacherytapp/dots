@@ -7,6 +7,7 @@ import { isRecord } from "../../../../.claude/hooks/lib/hook-io.ts";
 function protectedPath(path: string) {
   return (
     isCredentialPath(path) ||
+    /\/(?:\.gemini|\.t3\/userdata\/providers\/antigravity)\/.*-oauth-token/.test(path) ||
     (/\/\.ssh\/id_[^/]*$/.test(path) && !path.endsWith(".pub")) ||
     /\/(?:\.gnupg|\.config\/credstore(?:\.encrypted)?)(?:\/|$)/.test(path) ||
     /\/(?:\.pi\/agent\/auth\.json|\.env\..+\.local|\.netrc|\.npmrc|\.pypirc|[^/]*\.tfstate(?:\.backup)?)$/.test(

@@ -13,6 +13,7 @@ function credentialCommand(cmd: string, args: string[]) {
   const [verb, object] = args.filter((a) => !a.startsWith("-"));
   return (
     cmd === "with-secrets" ||
+    (cmd === "opencode" && verb === "auth" && object === "export") ||
     (cmd === "systemd-creds" && verb === "decrypt") ||
     (cmd === "op" &&
       (["read", "inject", "run"].includes(verb) || (verb === "item" && object === "get"))) ||
@@ -33,8 +34,6 @@ export function shellCheck(command: string, cwd: string) {
     const [program, ...args] = programWords(segment);
     if (!program) continue;
     const cmd = basename(program);
-    if (policies.shell && /^(?:dd|fdisk|mkfs(?:\..+)?)$/.test(cmd))
-      return { decision: "deny", reason: "Blocked disk operation." };
     if (
       policies.shell &&
       ["pi", "pi-coding-agent"].includes(cmd) &&
@@ -47,6 +46,8 @@ export function shellCheck(command: string, cwd: string) {
     if (cmd === "cd" || cmd === "pushd") dir = resolve(dir, args[0] ?? ".");
     if (["echo", "printf"].includes(cmd) && !/[<>]/.test(segment)) continue;
     for (const [i, arg] of args.entries()) {
+      if (i === 0 && /^(?:rg|[ef]?grep)$/.test(cmd) && !arg.startsWith("-") && !/[<>]/.test(arg))
+        continue;
       const path = arg.replace(/^(?:[^=]*=|.*[<>]+)/, "");
       // SSH uses identity files for authentication; copying the file is different.
       if (

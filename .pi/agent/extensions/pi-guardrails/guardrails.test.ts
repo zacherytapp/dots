@@ -252,3 +252,13 @@ test("sensitive path redirects and compact Git config cannot bypass policy", asy
   ])
     assert.ok((await call("bash", { command }))?.block, command);
 });
+
+test("disk inspection can be approved but device writes and auth export cannot", async () => {
+  const approve = { ...ctx, hasUI: true, ui: { ...ctx.ui, confirm: async () => true } };
+  const run = (command: string) =>
+    emit("tool_call", { toolName: "bash", input: { command } }, approve);
+  assert.equal(await run("fdisk -l"), undefined);
+  assert.equal(await run("dd if=fixture"), undefined);
+  assert.ok((await run("dd of=/dev/sda"))?.block);
+  assert.ok((await run("opencode auth export"))?.block);
+});
