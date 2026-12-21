@@ -5,12 +5,14 @@
 //   ./install.sh verify            check the result, as your normal user
 //
 // Settings come from the environment, or a prompt when run interactively:
-//   USER_NAME, USER_EMAIL, SETUP_HOSTNAME (default behemoth), LOCAL_IP,
+//   USER_NAME, USER_EMAIL, SETUP_HOSTNAME, SETUP_PROFILE (default keeps hostname),
 //   NONINTERACTIVE=1 to never prompt, SKIP_UPGRADE=1 to skip the system upgrade.
 
 import { createInterface } from "node:readline/promises";
+import { setupHostname } from "./lib/profiles.ts";
 import { arch } from "./distros/arch.ts";
 import { fedora } from "./distros/fedora.ts";
+import { debian } from "./distros/debian.ts";
 import { ubuntu } from "./distros/ubuntu.ts";
 import { detectDistro, isContainer, readOsRelease, repoDir, setupDir } from "./lib/context.ts";
 import { error, info, openLog, record, warn } from "./lib/log.ts";
@@ -20,7 +22,7 @@ import { Verifier } from "./lib/verify.ts";
 import type { Context, DistroId, Settings } from "./lib/context.ts";
 import type { Distro } from "./distros/types.ts";
 
-const DISTROS: Record<DistroId, Distro> = { cachyos: arch, arch, fedora, ubuntu };
+const DISTROS: Record<DistroId, Distro> = { cachyos: arch, arch, fedora, ubuntu, debian };
 const LOG_FILE = "/var/log/dots-setup.log";
 
 const USAGE = `usage: sudo ./install.sh [step ...]
@@ -44,11 +46,7 @@ async function loadSettings(): Promise<Settings> {
     return {
       userName: await ask(env.USER_NAME, "full name for git and keys?"),
       userEmail: await ask(env.USER_EMAIL, "email for git and keys?"),
-      hostname: await ask(env.SETUP_HOSTNAME, "hostname? [behemoth]", "behemoth"),
-      localIp: await ask(
-        env.LOCAL_IP,
-        "local network to allow through ufw (e.g. 192.168.1.0/24, blank to skip)?",
-      ),
+      hostname: await ask(setupHostname(env), "hostname? [keep current]"),
       nonInteractive,
       skipUpgrade: truthy(env.SKIP_UPGRADE),
     };
@@ -57,13 +55,12 @@ async function loadSettings(): Promise<Settings> {
   }
 }
 
-function settingsFromEnv(): Settings {
+function settingsFromEnv(distro: Distro): Settings {
   const env = process.env;
   return {
     userName: env.USER_NAME ?? "",
     userEmail: env.USER_EMAIL ?? "",
-    hostname: env.SETUP_HOSTNAME ?? "behemoth",
-    localIp: env.LOCAL_IP ?? "",
+    hostname: distro === arch ? setupHostname(env) : "",
     nonInteractive: true,
     skipUpgrade: truthy(env.SKIP_UPGRADE),
   };
@@ -78,7 +75,9 @@ async function main(argv: string[]): Promise<number> {
   const os = readOsRelease();
   const id = detectDistro(os);
   if (!id) {
-    error(`unsupported distro: ${os.prettyName} (supported: cachyos, arch, fedora, ubuntu)`);
+    error(
+      `unsupported distro: ${os.prettyName} (supported: cachyos, arch, applications only on fedora, ubuntu, debian)`,
+    );
     return 1;
   }
   const distro = DISTROS[id];
@@ -99,7 +98,7 @@ async function main(argv: string[]): Promise<number> {
     const ctx: Context = {
       ...base,
       user: new User(passwd(userName || "root")),
-      settings: settingsFromEnv(),
+      settings: settingsFromEnv(distro),
     };
     console.log(`${os.prettyName}\n${listSteps(distro.plan(ctx))}`);
     return 0;
@@ -111,7 +110,7 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
     const user = new User(passwd(userName ?? ""));
-    const ctx: Context = { ...base, user, settings: settingsFromEnv() };
+    const ctx: Context = { ...base, user, settings: settingsFromEnv(distro) };
     const v = new Verifier(user.searchPath());
     distro.verify(ctx, v);
     return v.report() ? 0 : 1;
@@ -125,7 +124,7 @@ async function main(argv: string[]): Promise<number> {
   }
 
   const user = new User(passwd(sudoUser));
-  const settings = await loadSettings();
+  const settings = distro === arch ? await loadSettings() : settingsFromEnv(distro);
   const ctx: Context = { ...base, user, settings };
   const plan = distro.plan(ctx);
 

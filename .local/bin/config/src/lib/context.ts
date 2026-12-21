@@ -12,13 +12,11 @@ export interface Settings {
   userName: string;
   userEmail: string;
   hostname: string;
-  /** CIDR to allow through ufw, or "" to skip. */
-  localIp: string;
   nonInteractive: boolean;
   skipUpgrade: boolean;
 }
 
-export type DistroId = "cachyos" | "arch" | "fedora" | "ubuntu";
+export type DistroId = "cachyos" | "arch" | "fedora" | "ubuntu" | "debian";
 
 export interface OsRelease {
   id: string;
@@ -72,6 +70,8 @@ export function detectDistro(os: OsRelease): DistroId | null {
       return "arch";
     case "fedora":
       return "fedora";
+    case "debian":
+      return "debian";
     case "ubuntu":
       return "ubuntu";
   }
