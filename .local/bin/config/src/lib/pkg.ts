@@ -9,7 +9,7 @@ export interface PackageManager {
   readonly name: "pacman" | "dnf" | "apt";
   isInstalled(pkg: string): boolean;
   /** Install the packages that aren't installed yet. */
-  install(pkgs: readonly string[]): void;
+  install(pkgs: readonly string[], mode?: "required"): void;
   /** Refresh metadata and upgrade the whole system. */
   upgrade(): void;
 }
@@ -39,14 +39,15 @@ export const dnf: PackageManager = {
   isInstalled(pkg) {
     return succeeds("rpm", ["-q", "--whatprovides", pkg]);
   },
-  install(pkgs) {
+  install(pkgs, mode) {
     const todo = missing(this, pkgs);
     if (todo.length === 0) return note("packages already installed");
     note(`installing: ${todo.join(" ")}`);
-    if (attempt("dnf", ["install", "-y", ...todo]) === 0) return;
+    const flags = mode === "required" ? ["--setopt=install_weak_deps=False"] : [];
+    if (attempt("dnf", ["install", "-y", ...flags, ...todo]) === 0) return;
     // one stale name must not block the rest; install what exists, then fail
     warn(`dnf could not install all of: ${todo.join(" ")}; retrying with --skip-unavailable`);
-    run("dnf", ["install", "-y", "--skip-unavailable", ...todo]);
+    run("dnf", ["install", "-y", "--skip-unavailable", ...flags, ...todo]);
     const still = missing(this, todo);
     if (still.length > 0) throw new Error(`dnf: not installed: ${still.join(" ")}`);
   },
@@ -61,11 +62,12 @@ export const apt: PackageManager = {
     const res = capture("dpkg-query", ["-W", "-f=${Status}", pkg]);
     return res.status === 0 && res.stdout.includes("install ok installed");
   },
-  install(pkgs) {
+  install(pkgs, mode) {
     const todo = missing(this, pkgs);
     if (todo.length === 0) return note("packages already installed");
     note(`installing: ${todo.join(" ")}`);
-    run("apt-get", ["install", "-y", "-q", ...todo], {
+    const flags = mode === "required" ? ["--no-install-recommends"] : [];
+    run("apt-get", ["install", "-y", "-q", ...flags, ...todo], {
       env: { DEBIAN_FRONTEND: "noninteractive" },
     });
   },

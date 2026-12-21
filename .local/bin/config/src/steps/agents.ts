@@ -27,7 +27,7 @@ export const STATUSLINE_CMD = "~/.claude/statusline/statusline.sh";
 export function installClaude(ctx: Context): void {
   const { user } = ctx;
   // the statusline runs jq, awk, curl and git
-  ctx.pkg.install(["jq", "gawk", "curl", "git"]);
+  ctx.pkg.install(["jq", "gawk", "curl", "git"], "required");
   // native installer: ~/.local/bin/claude -> ~/.local/share/claude/versions/<v>,
   // updated by claude itself afterwards
   const bin = user.path(".local", "bin", "claude");
@@ -89,32 +89,14 @@ function claudeStatuslineSettings(ctx: Context): void {
   note(`added statusLine to ${path}`);
 }
 
-/** herdr installs to ~/.local/bin; its claude integration writes ~/.claude/hooks/herdr-agent-state.sh. */
-export function installHerdr(ctx: Context): void {
-  const { user } = ctx;
-  const bin = user.path(".local", "bin", "herdr");
-  if (existsSync(bin)) {
-    note(`herdr already installed: ${user.output(bin, ["--version"])}`);
-  } else {
-    user.mkdir(user.path(".local", "bin"));
-    user.installScript("https://herdr.dev/install.sh");
-  }
-  const status = user.capture(bin, ["integration", "status"]).stdout;
-  if (/^claude: current/m.test(status)) return note("herdr claude integration current");
-  // the install writes ~/.claude/hooks/herdr-agent-state.sh and also adds its
-  // own hook entries to settings.json, which is the repo's file through the
-  // stow link and already runs that script; keep the script, undo the entries
-  user.preserving(user.path(".claude", "settings.json"), () =>
-    user.run(bin, ["integration", "install", "claude"]),
-  );
-}
+export { installHerdr } from "./herdr.ts";
 
 /**
  * plannotator --minimal: only the binary in ~/.local/bin. installAgentSkills
  * adds the plugins and skills per harness; the full install would register
  * hooks for every agent host and overwrite the stowed configs.
  */
-function installPlannotator(ctx: Context): void {
+export function installPlannotator(ctx: Context): void {
   const { user } = ctx;
   if (existsSync(user.path(".local", "bin", "plannotator"))) {
     return note(
@@ -179,7 +161,7 @@ export function isOpencodeV2(versionOutput: string): boolean {
  * distro's package. v1 was the opencode-ai package, and pnpm refuses to add v2
  * while that one owns the `opencode` command.
  */
-function installOpencode(ctx: Context): void {
+export function installOpencode(ctx: Context): void {
   const { user } = ctx;
   const isV2 = (bin: string) => isOpencodeV2(user.capture(bin, ["--version"]).stdout);
 
@@ -204,7 +186,7 @@ function installOpencode(ctx: Context): void {
 }
 
 /** codex (OpenAI's CLI) as a pnpm global. */
-function installCodex(ctx: Context): void {
+export function installCodex(ctx: Context): void {
   const { user } = ctx;
   if (user.which("codex")) return note(`codex already installed: ${user.which("codex")}`);
   user.run("pnpm", ["add", "-g", "--allow-build=@openai/codex", "@openai/codex"]);
