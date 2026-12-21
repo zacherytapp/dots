@@ -1074,9 +1074,15 @@ refresh custom sObjects, `cd` terminal to project root.
 | `<leader>at` / `<leader>an` / `<leader>ai` / `<leader>aA` | OpenCode: toggle / new session / interrupt / cycle agent |
 
 minuet-ai.nvim adds LLM completions to the blink.cmp menu (source `minuet`) from an
-OpenAI-compatible FIM endpoint. By default that is LM Studio at
-`http://100.89.33.66:1234` (Tailscale host `incubus`) with model
-`qwen2.5-coder-7b-instruct`. Override with the env vars `MINUET_BASE_URL`,
+OpenAI-compatible FIM endpoint. LM Studio on Incubus serves
+`qwen2.5-coder-7b-instruct`. The prompt includes Qwen's FIM tokens because LM
+Studio ignores the separate suffix field. Incubus uses loopback. Other machines
+try a private SSH tunnel to Incubus on the LAN, then SSH over Tailscale, then
+the direct Tailscale API at `http://100.89.33.66:1234`. SSH requires a trusted
+`incubus` host key and noninteractive login. Use `:MinuetProbe` to retry and
+see the route. Set `MINUET_SSH_HOST` to use a specific SSH destination or set it
+to an empty string to skip SSH. An explicit `MINUET_BASE_URL` bypasses routing.
+Other overrides include
 `MINUET_MODEL` and `MINUET_BACKEND_KIND` (`lmstudio` requires the model to be
 loaded, checked via `/api/v1/models`; `openai` checks `/v1/models`).
 

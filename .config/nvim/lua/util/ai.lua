@@ -7,9 +7,12 @@
 local M = {}
 
 -- Minuet backend. Override per machine with the env vars.
+local local_server = vim.uv.os_gethostname():match("^[^.]+"):lower() == "incubus"
+local ssh_host = vim.env.MINUET_SSH_HOST or "zakk@incubus"
+local use_ssh = not vim.env.MINUET_BASE_URL and not local_server and ssh_host ~= ""
 M.backend = {
   -- LM Studio on incubus (Tailscale). Any OpenAI-compatible server works with kind = "openai".
-  url = vim.env.MINUET_BASE_URL or "http://100.89.33.66:1234",
+  url = vim.env.MINUET_BASE_URL or (local_server and "http://127.0.0.1:1234" or "http://100.89.33.66:1234"),
   -- model id / LM Studio instance id; a FIM-capable coder model (Qwen2.5-Coder etc.)
   model = vim.env.MINUET_MODEL or "qwen2.5-coder-7b-instruct",
   -- "lmstudio": require the model to be *loaded* (/api/v1/models), so JIT loading
@@ -125,47 +128,154 @@ local function find_model(body)
   return false, want .. " not found on " .. M.backend.url
 end
 
---- Check the backend asynchronously. Without `force` this is a no-op while the
---- backend is up, already being probed, disabled, or inside the backoff window.
----@param force? boolean also report the result
-function M.probe(force)
+-- A private Unix socket avoids port collisions across concurrent editors.
+local tunnel, socket
+local generation = 0
+
+local function close_tunnel()
+  if tunnel then
+    local job = tunnel
+    tunnel, socket = nil, nil
+    pcall(vim.fn.jobstop, job)
+  end
+end
+
+vim.api.nvim_create_autocmd("VimLeavePre", { callback = close_tunnel })
+
+-- Minuet evaluates this for each request, including after a route change.
+function M.curl_args()
+  local args = { "--connect-timeout", "2" }
+  if not vim.env.MINUET_BASE_URL then
+    vim.list_extend(args, { "--noproxy", "*" })
+  end
+  if socket then
+    vim.list_extend(args, { "--unix-socket", socket })
+  end
+  return args
+end
+
+function M.probe(force, direct)
   if M.state == "probing" or (M.state == "off" and not force) then
     return
   end
   if not force and (M.state == "up" or vim.uv.now() < retry_at) then
     return
   end
-  local prev = M.state
   M.state = "probing"
-  local path = M.backend.kind == "lmstudio" and "/api/v1/models" or "/v1/models"
-  local ok = pcall(
-    vim.system,
-    { "curl", "-sf", "--connect-timeout", "3", "--max-time", "5", M.backend.url .. path },
-    { text = true },
-    vim.schedule_wrap(function(out)
-      if M.state ~= "probing" then
-        return -- turned off meanwhile
+  generation = generation + 1
+  local id = generation
+  local function active()
+    return id == generation and M.state == "probing"
+  end
+
+  local function check()
+    local job = tunnel
+    local path = M.backend.kind == "lmstudio" and "/api/v1/models" or "/v1/models"
+    local args = vim.list_extend({ "curl", "-sf", "--max-time", "5" }, M.curl_args())
+    table.insert(args, M.backend.url .. path)
+    local function finish(out)
+      if not active() or job ~= tunnel then
+        return
       end
       local decoded, body = pcall(vim.json.decode, out.stdout or "")
       if out.code ~= 0 or not decoded or type(body) ~= "table" then
+        if job then
+          close_tunnel()
+          return check()
+        end
         set("down", ("%s unreachable (curl exit %d)"):format(M.backend.url, out.code))
       else
         local found, reason = find_model(body)
         set(found and "up" or "down", reason)
       end
       if force then
+        local route = socket and "SSH" or M.backend.url
         vim.notify(
-          ("AI backend %s%s"):format(M.state, M.reason ~= "" and (": " .. M.reason) or ""),
+          ("AI backend %s via %s%s"):format(M.state, route, M.reason ~= "" and (": " .. M.reason) or ""),
           M.up() and vim.log.levels.INFO or vim.log.levels.WARN,
           { title = "minuet" }
         )
       end
-    end)
-  )
-  if not ok then
-    M.state = prev
-    set("down", "curl not available")
+    end
+    if not pcall(vim.system, args, { text = true }, vim.schedule_wrap(finish)) then
+      finish({ code = 127 })
+    end
   end
+
+  if direct or not use_ssh or tunnel or vim.fn.executable("ssh") == 0 then
+    return check()
+  end
+  local function connect(address)
+    local function fallback()
+      if address == "10.15.30.161" then
+        connect("100.89.33.66")
+      else
+        check()
+      end
+    end
+    local file = vim.fn.tempname()
+    local cmd = {
+      "ssh",
+      "-NT",
+      "-S",
+      "none",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "ConnectTimeout=2",
+      "-o",
+      "ExitOnForwardFailure=yes",
+      "-o",
+      "ServerAliveInterval=5",
+      "-o",
+      "ServerAliveCountMax=1",
+      "-L",
+      file .. ":127.0.0.1:1234",
+    }
+    if address then
+      -- Pin the destination because the short DNS name can resolve to a different host.
+      vim.list_extend(cmd, { "-o", "HostName=" .. address, "-o", "HostKeyAlias=incubus" })
+    end
+    table.insert(cmd, ssh_host)
+    local job = vim.fn.jobstart(cmd, {
+      on_exit = function(exited)
+        vim.uv.fs_unlink(file)
+        if tunnel ~= exited then
+          return
+        end
+        tunnel, socket = nil, nil
+        if active() then
+          fallback()
+        elseif M.up() then
+          set("unknown")
+          M.probe(false, true)
+        end
+      end,
+    })
+    if job <= 0 then
+      return fallback()
+    end
+    tunnel = job
+    local deadline = vim.uv.now() + 2500
+    local function ready()
+      if not active() or tunnel ~= job then
+        return
+      end
+      if vim.uv.fs_stat(file) then
+        socket = file
+        check()
+      elseif vim.uv.now() >= deadline then
+        close_tunnel()
+        fallback()
+      else
+        vim.defer_fn(ready, 50)
+      end
+    end
+    ready()
+  end
+  connect(not vim.env.MINUET_SSH_HOST and "10.15.30.161" or nil)
 end
 
 --- Turn minuet off/on for the session (`off` stops all probing)
@@ -176,6 +286,7 @@ function M.set_enabled(enabled)
     set("unknown")
     M.probe(true)
   else
+    close_tunnel()
     set("off", "disabled")
   end
 end
@@ -190,6 +301,11 @@ function M.report(ok)
   end
   failures = ok and 0 or failures + 1
   if failures >= FAILURE_STRIKES then
+    if tunnel then
+      close_tunnel()
+      set("unknown")
+      return M.probe(false, true)
+    end
     set("down", ("%d requests in a row returned nothing"):format(failures))
   end
 end

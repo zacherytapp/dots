@@ -1,7 +1,6 @@
 ---
 name: review-code
 description: Reviews a diff, branch or pull request for correctness, simplicity, architecture, security and performance, and reports findings by severity. Use when the user wants a change reviewed before merge, or another skill needs review findings for a PR.
-disable-model-invocation: true
 char-budget: 7800
 ---
 
@@ -62,7 +61,7 @@ Order by leverage: correctness and security, then structure, then the rest. A fe
 
 Write a `## Code review: <branch>` heading, a `Reviewed <fixed-point>...<head-sha>` line (`Re-reviewed` in a re-review, then each earlier blocker: **fixed**, **answered** with evidence you accept, or **still open**, still a blocker), a verdict (**approve** or **request changes**, the latter when any blocker stands), then one list item per finding that begins `**blocker**` or `**nit**`. Add the tests and probes you ran with their results.
 
-For a PR, post the report as a review unless the caller asked to keep it in the reply. Write the body to `.tmp/review-body.md` and findings on lines the diff adds or changes to `.tmp/review-comments.json` (`[{"path", "line", "body"}]`), then run:
+For a PR, post the report only if the caller requested posting. Otherwise give the report in your reply. Write the body to `.tmp/review-body.md` and findings on lines the diff adds or changes to `.tmp/review-comments.json` (`[{"path", "line", "body"}]`), then run:
 
 ```bash
 node $REVIEW post [<pr>] --event request-changes|approve --body-file .tmp/review-body.md \

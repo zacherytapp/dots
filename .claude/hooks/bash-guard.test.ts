@@ -476,6 +476,20 @@ describe("evaluate", () => {
     assert.equal(auto("rm -rf ~")?.decision, "deny"); // runHook turns this into a warning
   });
 
+  test("skips only routine cleanup and chmod prompts in T3 Full Access", () => {
+    const check = (command: string, thread = "t3", mode = "bypassPermissions") =>
+      evaluate(
+        { tool_name: "Bash", tool_input: { command }, cwd: project, permission_mode: mode },
+        thread,
+      );
+    assert.equal(check("rm file; rmdir empty; chmod +x script"), null);
+    assert.equal(check("rm file", "")?.decision, "ask");
+    assert.equal(check("rm file", "t3", "default")?.decision, "ask");
+    assert.equal(check("rm -rf ~")?.decision, "deny");
+    assert.equal(check("git push --force && rm x")?.decision, "ask");
+    assert.match(check("rm x; shred y")?.reason ?? "", /runs shred,/);
+  });
+
   test("ignores the names as arguments or text", () => {
     for (const command of ["grep -rn rm src", "echo chmod", 'git commit -m "rm old files"', "ls"])
       assert.equal(bash(command), null, command);

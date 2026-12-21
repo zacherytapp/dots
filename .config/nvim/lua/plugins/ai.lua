@@ -69,7 +69,7 @@ return {
         -- failures are expected when the box is off; util.ai reports state instead
         notify = false,
         -- fail fast when the host is unreachable (tailnet relay connects can take ~1.5s)
-        curl_extra_args = { "--connect-timeout", "2" },
+        curl_extra_args = ai.curl_args,
         -- called on every auto-trigger: both checks are cached lookups
         enable_predicates = {
           function()
@@ -84,6 +84,16 @@ return {
             model = ai.backend.model,
             api_key = "TERM", -- LM Studio needs no key; minuet wants a non-empty env var
             stream = true,
+            -- LM Studio ignores `suffix`, so put the FIM tokens (Qwen2.5-Coder's) in the prompt
+            template = ai.backend.kind == "lmstudio"
+                and ai.backend.model == "qwen2.5-coder-7b-instruct"
+                and {
+                  prompt = function(before, after)
+                    return "<|fim_prefix|>" .. before .. "<|fim_suffix|>" .. after .. "<|fim_middle|>"
+                  end,
+                  suffix = false,
+                }
+              or nil,
             optional = { max_tokens = 64, top_p = 0.9 },
           },
         },
