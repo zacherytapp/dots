@@ -10,29 +10,17 @@ import type { Context } from "../lib/context.ts";
 
 export function configureGit(ctx: Context): void {
   const { user, settings } = ctx;
-  // once stowed, ~/.gitconfig is the repo's file: the identity comes from it,
-  // and `git config --global` would write into the checkout
   const gitconfig = user.path(".gitconfig");
   const repoConfig = join(ctx.repoDir, ".gitconfig");
-  if (exists(gitconfig) && realpathSync(gitconfig) === realpathSync(repoConfig)) {
-    note("~/.gitconfig is the repo's; git identity comes from it");
-    // say so when the settings ask for a different identity than the repo's
-    for (const [key, want] of [
-      ["user.email", settings.userEmail],
-      ["user.name", settings.userName],
-    ] as const) {
-      const have = user.capture("git", ["config", "--file", repoConfig, key]).stdout.trim();
-      if (want && have !== want) {
-        warn(`${key} is ${have || "unset"} in the repo's .gitconfig, not ${want}; set it per repo`);
-      }
-    }
-    return;
-  }
+  const stowed = exists(gitconfig) && realpathSync(gitconfig) === realpathSync(repoConfig);
+  const local = user.path(".config", "git", "local.inc");
   const fill = (key: string, value: string) => {
-    if (!value) return;
-    if (user.succeeds("git", ["config", "--global", key])) return;
-    user.run("git", ["config", "--global", key, value]);
-    note(`git ${key} = ${value}`);
+    if (!value || user.succeeds("git", ["config", "--global", "--includes", key])) return;
+    // Never write the user's identity through the shared Stow link.
+    if (stowed) user.mkdir(user.path(".config", "git"));
+    const target = stowed ? ["--file", local] : ["--global"];
+    user.run("git", ["config", ...target, key, value]);
+    note(`configured git ${key}`);
   };
   fill("init.defaultBranch", "main");
   fill("user.email", settings.userEmail);
@@ -42,31 +30,14 @@ export function configureGit(ctx: Context): void {
 export function configureKeys(ctx: Context): void {
   const { user, settings } = ctx;
   if (!settings.userName || !settings.userEmail) {
-    warn("skipped: USER_NAME/USER_EMAIL not set, not generating keys");
+    warn("skipped: USER_NAME/USER_EMAIL not set, cannot check keys");
     return;
   }
   // `<email>` is an exact uid match; a bare email would match substrings
   const uid = `<${settings.userEmail}>`;
   if (!user.succeeds("gpg", ["--list-secret-keys", uid])) {
-    user.run("gpg", ["--batch", "--full-generate-key"], {
-      input: [
-        "%no-protection",
-        "Key-Type: rsa",
-        "Key-Length: 4096",
-        "Subkey-Type: rsa",
-        "Subkey-Length: 4096",
-        `Name-Real: ${settings.userName}`,
-        `Name-Email: ${settings.userEmail}`,
-        "Expire-Date: 0",
-        "%commit",
-        "",
-      ].join("\n"),
-    });
-  } else {
-    note(`gpg key for ${uid} already exists`);
-  }
-
-  if (!exists(user.path(".password-store", ".gpg-id"))) {
+    warn("No matching GPG key. Create a passphrase-protected key as your user and rerun keys.");
+  } else if (!exists(user.path(".password-store"))) {
     const listing = user.output("gpg", ["--list-secret-keys", "--with-colons", uid]);
     const keyId = listing
       .split("\n")
@@ -80,17 +51,7 @@ export function configureKeys(ctx: Context): void {
   user.run("install", ["-d", "-m", "700", sshDir, user.path(".ssh", "control")]);
   const key = user.path(".ssh", "id_ed25519");
   if (!exists(key)) {
-    user.run("ssh-keygen", [
-      "-t",
-      "ed25519",
-      "-C",
-      `${settings.userName} <${settings.userEmail}>`,
-      "-f",
-      key,
-      "-N",
-      "",
-      "-q",
-    ]);
+    warn("No SSH key. Run ssh-keygen -t ed25519 as your user and set a passphrase.");
   }
 }
 

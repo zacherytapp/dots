@@ -4,10 +4,6 @@ smudge = git-lfs smudge -- %f
 process = git-lfs filter-process
 required = true
 
-[user]
-name = Zakk Tapp
-email = zacherytapp@gmail.com
-
 [color]
 ui = true
 
@@ -56,8 +52,6 @@ autoSetupRemote = true
 [fetch]
 prune = true
 pruneTags = true
-[github]
-user = zacherytapp
 [init]
 defaultBranch = main
 [commit]
@@ -69,19 +63,10 @@ gpgsign = true
 enabled = true
 [help]
 autocorrect = prompt
-[credential]
-helper = cache
 [rebase]
 	autoStash = true
 	autoSquash = true
 	updateRefs = true
-[credential "https://github.com"]
-	helper = 
-	helper = !/usr/bin/gh auth git-credential
-[credential "https://gist.github.com"]
-	helper = 
-	helper = !/usr/bin/gh auth git-credential
-[credential "https://forgejo.abyssus.me"]
-	useHttpPath = true
-	helper = 
-	helper = !GITEA_CLI_CONFIG_DIR=/home/zakk/.config/gitea-cli /usr/bin/gt auth git-credential --host https://forgejo.abyssus.me
+
+[include]
+	path = ~/.config/git/local.inc
