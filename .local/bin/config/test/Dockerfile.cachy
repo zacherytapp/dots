@@ -16,8 +16,7 @@ COPY --chown=tester:tester . /home/tester/setup
 ENV DISTRO=cachy \
     NONINTERACTIVE=1 \
     USER_NAME="Test User" \
-    USER_EMAIL=test@example.com \
-    LOCAL_IP=192.168.1.0/24
+    USER_EMAIL=test@example.com
 
 USER tester
 WORKDIR /home/tester/setup/.local/bin/config

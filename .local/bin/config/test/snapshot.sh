@@ -20,7 +20,8 @@ sudo find /etc /var/lib/flatpak/overrides -xdev -type f -print0 2>/dev/null |
 section "files (mtime size)"
 find "$HOME" /usr/local /opt -xdev \
   \( -path "$HOME/.cache" -o -path "$HOME/.npm" -o -path "$HOME/setup" -o -path "$HOME/.gnupg" \
-  -o -path "$HOME/.local/state" -o -path "$HOME/.local/share/pnpm/store" -o -path "$HOME/go/pkg" \
+  -o -path "$HOME/.codex/tmp/arg0-linux" \
+  -o -path "$HOME/.local/share/opencode/log" -o -path "$HOME/.local/state" -o -path "$HOME/.local/share/pnpm/store" -o -path "$HOME/go/pkg" \
   -o -path "$HOME/.cargo/registry" -o -path "$HOME/.rustup/downloads" -o -path "$HOME/.rustup/tmp" \
   -o -path "$HOME/.nvm/.cache" -o -path "$HOME/.config/nvm/.cache" -o -path "$HOME/.local/share/gem/specs" \
   -o -path "$HOME/.julia/logs" -o -path "$HOME/.lesshst" \) -prune \
@@ -53,4 +54,4 @@ section "flatpak remotes"
 flatpak remotes --system --columns=name,url 2>/dev/null
 
 section "ufw"
-sudo ufw show added 2>/dev/null
+if command -v ufw >/dev/null; then sudo ufw show added; fi

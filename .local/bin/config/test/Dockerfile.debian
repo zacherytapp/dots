@@ -1,0 +1,21 @@
+FROM debian:trixie
+
+# bootstrap only: sudo so install.sh can be run the way a user would run it
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -m -u 1000 -s /bin/bash tester \
+    && echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester \
+    && chmod 0440 /etc/sudoers.d/tester
+
+# the build context is the whole repo (test/run.ts streams the tracked files)
+COPY --chown=tester:tester . /home/tester/setup
+
+ENV DISTRO=debian \
+    NONINTERACTIVE=1 \
+    USER_NAME="Test User" \
+    USER_EMAIL=test@example.com
+
+USER tester
+WORKDIR /home/tester/setup/.local/bin/config
