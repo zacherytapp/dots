@@ -1,4 +1,5 @@
-// Checks every distro shares: the dev toolchain the dotfiles expect, Neovim's
+import { hasClaudeHook } from "../steps/herdr.ts";
+// Checks for the Arch and CachyOS machine plans: the dev toolchain the dotfiles expect, Neovim's
 // external dependencies, Salesforce/Java/PMD, the agent harnesses and the
 // stowed agent config.
 
@@ -6,7 +7,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { capture } from "../lib/exec.ts";
-import { MIN_NVIM_MINOR, nvimVersion } from "../steps/editor.ts";
+import { MIN_NVIM_MINOR, nvimVersion, pluginsMatchLock, verifyNeovim } from "../steps/editor.ts";
 import { MIN_JAVA, javaMajor } from "../steps/salesforce.ts";
 import {
   CLAUDE_PLUGINS,
@@ -55,13 +56,11 @@ export function verifyEditor(ctx: Context, v: Verifier): void {
     const ver = nvimVersion(ctx);
     return ver !== null && (ver[0] > 0 || ver[1] >= MIN_NVIM_MINOR);
   });
-  v.runs("nvim starts the config", "nvim", ["--headless", "+qa"]);
-  v.check("lazy.nvim plugins installed", () =>
-    existsSync(ctx.user.path(".local", "share", "nvim", "lazy", "lazy.nvim")),
-  );
-  v.check("blink.cmp installed", () =>
-    existsSync(ctx.user.path(".local", "share", "nvim", "lazy", "blink.cmp")),
-  );
+  v.check("Neovim plugins match lazy-lock.json", () => {
+    const lock = ctx.user.readFile(ctx.user.path(".config", "nvim", "lazy-lock.json"));
+    return lock !== null && pluginsMatchLock(ctx, lock);
+  });
+  v.check("Neovim tools, parsers and language servers", () => verifyNeovim(ctx));
   v.check("tree-sitter-cli 0.25+", () => {
     const m = /tree-sitter (\d+)\.(\d+)/.exec(
       capture("tree-sitter", ["--version"], { env: { PATH: ctx.user.searchPath() } }).stdout,
@@ -153,9 +152,35 @@ function statuslineRenders(ctx: Context): boolean {
   return res.stdout.includes("Opus");
 }
 
+export function verifyHerdr(ctx: Context, v: Verifier, gui = true): void {
+  v.commands("herdr", "herdr-core", "hc");
+  v.runs("Herdr TUI runs", "herdr", ["--version"]);
+  v.runs("Herdr Core runs", "herdr-core", ["--version"]);
+  v.check("Herdr TUI config", () => existsSync(ctx.user.path(".config/herdr/config.toml")));
+  if (gui) {
+    v.commands("herdr-app");
+    v.runs("Herdr App runs", "herdr-app", ["--version"]);
+    for (const path of [
+      ".local/share/applications/herdr-app.desktop",
+      ".local/share/icons/hicolor/scalable/apps/herdr-app.svg",
+      ".config/herdr-app/themes/gruvbox-material.json",
+      ".config/herdr-app/layouts/tmux.json",
+      ".config/herdr-app/mods/mc-agents/main.js",
+    ])
+      v.check(path, () => existsSync(ctx.user.path(path)));
+  }
+  v.check("Herdr Claude SessionStart hook registered", () => hasClaudeHook(ctx.user));
+  v.check("herdr claude integration", () =>
+    /^claude: current/m.test(
+      capture("herdr", ["integration", "status"], { env: { PATH: ctx.user.searchPath() } }).stdout,
+    ),
+  );
+}
+
 export function verifyAgents(ctx: Context, v: Verifier): void {
   v.section("agent harnesses");
-  v.commands("claude", "herdr", "plannotator", "pi", "opencode", "codex");
+  v.commands("claude", "plannotator", "pi", "opencode", "codex");
+  verifyHerdr(ctx, v);
   v.check("opencode is v2", () => isOpencodeV2(ctx.user.capture("opencode", ["--version"]).stdout));
   v.runs("claude runs", "claude", ["--version"]);
   v.runs("plannotator runs", "plannotator", ["--version"]);
@@ -170,11 +195,6 @@ export function verifyAgents(ctx: Context, v: Verifier): void {
     return s.statusLine?.command === STATUSLINE_CMD;
   });
   v.check("statusline renders", () => statuslineRenders(ctx));
-  v.check("herdr claude integration", () =>
-    /^claude: current/m.test(
-      capture("herdr", ["integration", "status"], { env: { PATH: ctx.user.searchPath() } }).stdout,
-    ),
-  );
   v.check("pi plannotator extension", () =>
     existsSync(
       ctx.user.path(
@@ -209,10 +229,12 @@ function verifyAgentSkills(ctx: Context, v: Verifier): void {
   const env = { env: { PATH: user.searchPath() } };
   const claudePlugins = capture("claude", ["plugin", "list", "--json"], env);
   for (const id of CLAUDE_PLUGINS) {
-    v.check(`claude plugin ${id} enabled`, () => {
+    v.check(`claude plugin ${id} installed and matches settings`, () => {
       if (claudePlugins.status !== 0) return false;
       const list = JSON.parse(claudePlugins.stdout) as { id: string; enabled?: boolean }[];
-      return list.some((p) => p.id === id && p.enabled !== false);
+      const settings = JSON.parse(readFileSync(join(ctx.repoDir, ".claude/settings.json"), "utf8"));
+      const enabled = settings.enabledPlugins?.[id] ?? true;
+      return list.some((p) => p.id === id && p.enabled === enabled);
     });
   }
   const missingMcp = missingClaudeMcpServers(user.readFile(user.path(".claude.json")), user.home);
@@ -236,11 +258,15 @@ export function verifyIdentity(ctx: Context, v: Verifier): void {
   v.section("user config");
   const login = ctx.user.shell();
   v.check(`login shell is zsh (${login})`, () => login.endsWith("/zsh"));
-  v.runs("git user.email", "git", ["config", "--global", "user.email"]);
-  v.runs("git user.name", "git", ["config", "--global", "user.name"]);
-  v.outputMatches("gpg secret key", "gpg", ["--list-secret-keys", "--with-colons"], /^sec/m);
-  v.check("pass initialized", () => existsSync(ctx.user.path(".password-store", ".gpg-id")));
-  v.check("ssh key", () => existsSync(ctx.user.path(".ssh", "id_ed25519")));
+  v.runs("Git LFS filter executable runs", "git", ["lfs", "version"]);
+  v.runs("git user.email", "git", ["config", "--global", "--includes", "user.email"]);
+  v.runs("git user.name", "git", ["config", "--global", "--includes", "user.name"]);
+  // Fresh unattended containers deliberately have no personal credentials.
+  if (!ctx.container || existsSync(ctx.user.path(".ssh", "id_ed25519"))) {
+    v.outputMatches("gpg secret key", "gpg", ["--list-secret-keys", "--with-colons"], /^sec/m);
+    v.check("pass initialized", () => existsSync(ctx.user.path(".password-store", ".gpg-id")));
+    v.check("ssh key", () => existsSync(ctx.user.path(".ssh", "id_ed25519")));
+  }
   v.check(
     "~/.zshrc linked from the repo",
     () => realpathSync(ctx.user.path(".zshrc")) === realpathSync(join(ctx.repoDir, ".zshrc")),

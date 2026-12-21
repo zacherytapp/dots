@@ -8,9 +8,7 @@
 //     lives in .config/uwsm/env
 //
 // preflightOs and preflight print what they find and return false only for
-// problems that make the install pointless: an unsupported release or
-// architecture, or a Hyprland too old for the lua config. Everything else is
-// a warning, so a re-run on a working machine is a no-op.
+// an unsupported distribution or a Hyprland version too old for the Lua config.
 
 import { existsSync, mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,8 +18,6 @@ import { blue, green, red, yellow } from "../lib/log.ts";
 import type { Context } from "../lib/context.ts";
 
 export const MIN_HYPRLAND = "0.55.0";
-export const MIN_FEDORA = "44";
-export const MIN_UBUNTU = "26.04";
 
 export const info = (msg: string): void => console.log(blue(`  ${msg}`));
 export const ok = (msg: string): void => console.log(green(`  ok    ${msg}`));
@@ -96,40 +92,12 @@ export function preflightOs(ctx: Context): boolean {
   const { distro } = ctx;
   const machine =
     process.arch === "x64" ? "x86_64" : process.arch === "arm64" ? "aarch64" : process.arch;
-  const version = distro === "arch" || distro === "cachyos" ? "rolling" : ctx.os.versionId;
-  console.log(`desktop preflight (${distro} ${version}, ${machine}):`);
-  let good = true;
-
-  if (distro === "arch" || distro === "cachyos") {
-    ok(`distro: ${distro}`);
-  } else if (distro === "fedora") {
-    // noctalia is in fedora from 44; the hyprland copr builds 44 and newer
-    if (versionGe(version, MIN_FEDORA)) ok(`distro: fedora ${version}`);
-    else {
-      fail(
-        `distro: fedora ${version}, noctalia and the hyprland copr need fedora >= ${MIN_FEDORA}`,
-      );
-      good = false;
-    }
-  } else if (distro === "ubuntu") {
-    // the noctalia apt repo needs glibc 2.43 / libstdc++ 15, i.e. 26.04
-    if (versionGe(version, MIN_UBUNTU)) ok(`distro: ubuntu ${version}`);
-    else {
-      fail(`distro: ubuntu ${version}, the noctalia apt repo needs ubuntu >= ${MIN_UBUNTU}`);
-      good = false;
-    }
-  }
-
+  if (distro !== "arch" && distro !== "cachyos") return false;
+  console.log(`desktop preflight (${distro} rolling, ${machine}):`);
+  ok(`distro: ${distro}`);
   if (machine === "x86_64") ok("architecture: x86_64");
-  else if (distro === "fedora" && machine === "aarch64") {
-    ok("architecture: aarch64 (the hyprland copr builds it)");
-  } else if (distro === "arch" || distro === "cachyos") {
-    warnLine(`architecture: ${machine}, packages may not be available`);
-  } else {
-    fail(`architecture: ${machine}, the noctalia/hyprland packages for ${distro} are x86_64 only`);
-    good = false;
-  }
-  return good;
+  else warnLine(`architecture: ${machine}, packages may not be available`);
+  return true;
 }
 
 /**

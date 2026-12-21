@@ -5,8 +5,9 @@
 // The base system (kernel, bootloader, drivers, firmware, audio, snapper)
 // comes from the distro installer and isn't listed here.
 
-import { existsSync, lstatSync, readlinkSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { standalone, antigravity } from "../steps/standalone.ts";
 import { desktopGreeter, desktopInstall, verifyDesktop } from "../desktop/desktop.ts";
 import { capture, run, which } from "../lib/exec.ts";
 import { editLines, ensureFile, read } from "../lib/files.ts";
@@ -17,7 +18,7 @@ import { enableService, setHostname } from "../lib/system.ts";
 import { setupPath } from "../lib/context.ts";
 import { installAgents, installClaude, installHerdr } from "../steps/agents.ts";
 import { stowDotfiles } from "../steps/dotfiles.ts";
-import { setupDictation, setupHex, verifyDictation } from "../steps/dictation.ts";
+import { setupHex, verifyDictation } from "../steps/dictation.ts";
 import { syncNeovimPlugins } from "../steps/editor.ts";
 import {
   configureGit,
@@ -31,7 +32,8 @@ import {
   configureFail2ban,
   configureUfw,
   enableMdns,
-  hardenSshd,
+  startProtectedSsh,
+  verifySecurity,
   randomizeMac,
 } from "../steps/security.ts";
 import {
@@ -230,7 +232,13 @@ const GO_TOOLS = [
   "github.com/github/github-mcp-server/cmd/github-mcp-server@v1.14.0",
 ];
 
-const GAMING_CACHY = ["cachyos-gaming-meta", "cachyos-gaming-applications", "protonup-qt"];
+// pacman otherwise installs lib32-zlib and replaces it on the next upgrade.
+const GAMING_CACHY = [
+  "lib32-zlib-ng-compat",
+  "cachyos-gaming-meta",
+  "cachyos-gaming-applications",
+  "protonup-qt",
+];
 const GAMING_ARCH = [
   "steam",
   "gamemode",
@@ -285,18 +293,76 @@ function preflight(ctx: Context): void {
   }
 }
 
+// Compare both snapshot sources together. CachyOS can package AUR software.
+export function cachyPackageDrift(snapshot: string[]) {
+  const defaults = new Set([
+    ...BASE,
+    ...SHELL_TOOLS,
+    ...LANGUAGES,
+    ...CONTAINERS,
+    ...DESKTOP,
+    ...APPS,
+    ...FONTS,
+    ...PRINTING,
+    ...SECURITY,
+    ...CACHY_ONLY,
+    ...AUR,
+  ]);
+  const explicit = new Set(snapshot);
+  return {
+    curatedOnly: [...defaults.difference(explicit)].sort(),
+    snapshotOnly: [...explicit.difference(defaults)].sort(),
+  };
+}
+
 function packages(ctx: Context): void {
   pacman.install([...BASE, ...SHELL_TOOLS, ...LANGUAGES]);
   pacman.install(CONTAINERS);
   pacman.install([...DESKTOP, ...APPS, ...FONTS]);
   pacman.install([...PRINTING, ...SECURITY]);
-  if (isCachy(ctx)) pacman.install(CACHY_ONLY);
+  if (isCachy(ctx)) {
+    pacman.install(CACHY_ONLY);
+    // Some Cachy packages link /usr/bin/winboat to a relative opt/ path.
+    // Leave pacman's link and any existing local launcher alone.
+    const binary = "/opt/winboat/winboat";
+    if (
+      !ctx.user.which("winboat") &&
+      isLinkTo("/usr/bin/winboat", binary.slice(1)) &&
+      which(binary)
+    ) {
+      ctx.user.mkdir(ctx.user.path(".local/bin"));
+      ctx.user.run("ln", ["-sT", binary, ctx.user.path(".local/bin/winboat")]);
+    }
+  }
 }
 
 function shell(ctx: Context): void {
   // on CachyOS, oh-my-zsh, powerlevel10k and the plugins come from cachyos-zsh-config
   if (!isCachy(ctx)) installOhMyZsh(ctx);
   setLoginShellZsh(ctx);
+}
+
+/** Restore missing extensions without removing local additions or upgrading existing ones. */
+export function vscodeExtensions({ user, pkg }: Context) {
+  const inventory = read(setupPath("vscode-extensions.txt"))?.trim();
+  if (!inventory) throw new Error("Missing VS Code extension inventory");
+  const ids = inventory.split(/\s+/);
+  const missing = () => {
+    const installed = new Set(
+      user.output("code", ["--list-extensions"]).toLowerCase().split(/\s+/),
+    );
+    return ids.filter((id) => !installed.has(id));
+  };
+  const todo = missing();
+  if (!todo.length) return note("VS Code extensions already installed");
+  // VS Code's extension signature verifier still loads OpenSSL 3 on OpenSSL 4 hosts.
+  if (!existsSync("/usr/lib/libssl.so.3")) pkg.install(["openssl-3"]);
+  user.run(
+    "code",
+    todo.flatMap((id) => ["--install-extension", id]),
+  );
+  const absent = missing();
+  if (absent.length) throw new Error("Missing VS Code extensions: " + absent.join(", "));
 }
 
 function docker(ctx: Context): void {
@@ -306,7 +372,6 @@ function docker(ctx: Context): void {
 
 function services(ctx: Context): void {
   enableService(ctx, "NetworkManager.service");
-  enableService(ctx, "sshd.service");
   enableService(ctx, "bluetooth.service");
   enableService(ctx, "cups.socket");
   enableService(ctx, "tailscaled.service");
@@ -347,17 +412,16 @@ function isLinkTo(path: string, target: string): boolean {
 }
 
 /**
- * pacman hook that dumps the installed packages into the repo after every
- * transaction, so `git diff` shows drift from the curated lists here. It
- * writes as the user (runuser): a root redirect into the user's checkout would
- * follow any symlink planted there.
+ * Write inventories as the user, outside the checkout. Only reviewed host snapshots belong in Git.
  */
 function paclistHook(ctx: Context): void {
   const template = read(setupPath("cachy", "config", "hooks", "96-paclist.hook"));
   if (template === null) throw new Error("cachy/config/hooks/96-paclist.hook is missing");
+  const inventory = ctx.user.path(".local", "state", "dots", "pacman");
+  ctx.user.mkdir(inventory);
   ensureFile(
     "/etc/pacman.d/hooks/96-paclist.hook",
-    renderPaclistHook(template, setupPath("cachy"), ctx.user.name, ctx.user.home),
+    renderPaclistHook(template, inventory, ctx.user.name, ctx.user.home),
   );
 }
 
@@ -405,27 +469,24 @@ function flatpak(ctx: Context): void {
  * run that enabled the repo but failed to sync retries the sync.
  */
 function enableMultilib(ctx: Context): void {
-  const enabled = /^\[multilib\]/m.test(read("/etc/pacman.conf") ?? "");
-  if (enabled && existsSync("/var/lib/pacman/sync/multilib.db")) return;
-  if (!enabled) {
-    let inMultilib = false;
-    editLines("/etc/pacman.conf", (line) => {
-      if (line === "#[multilib]") {
-        inMultilib = true;
-        return "[multilib]";
-      }
-      if (inMultilib && line.startsWith("#Include")) {
-        inMultilib = false;
-        return line.slice(1);
-      }
-      return line;
-    });
-    if (!/^\[multilib\]/m.test(read("/etc/pacman.conf") ?? "")) {
-      throw new Error("/etc/pacman.conf has no #[multilib] section to enable");
-    }
-  }
+  const path = "/etc/pacman.conf";
+  const config = read(path) ?? "";
+  const next = multilibConfig(config);
+  if (next !== config) writeFileSync(path, next);
+  else if (existsSync("/var/lib/pacman/sync/multilib.db")) return;
   if (ctx.settings.skipUpgrade) note("multilib needs a full upgrade; SKIP_UPGRADE doesn't apply");
   pacman.upgrade();
+}
+
+/** Some Arch images omit the commented repository. Reuse only the standard mirrorlist. */
+export function multilibConfig(config: string) {
+  if (/^\[multilib\]/m.test(config)) return config;
+  const template = /^#\[multilib\]\n#(Include\s*=.+)$/m;
+  if (template.test(config)) return config.replace(template, "[multilib]\n$1");
+  const extra = /^\[extra\]\n(Include = \/etc\/pacman\.d\/mirrorlist)$/m;
+  if (/^#\[multilib\]/m.test(config) || !extra.test(config))
+    throw new Error("Configure [multilib] in /etc/pacman.conf before installing games");
+  return config.replace(extra, "$&\n\n[multilib]\n$1");
 }
 
 function gaming(ctx: Context): void {
@@ -489,7 +550,7 @@ export const arch: Distro = {
           salesforceStep,
         ),
         step("tmux", "tmux plugin manager", installTpm),
-        step("herdr", "herdr and its claude integration", installHerdr),
+        step("herdr", "Herdr TUI, Claude integration and Herdr App", installHerdr),
         step("claude", "Claude Code and its statusline", installClaude),
         step(
           "agents",
@@ -497,39 +558,32 @@ export const arch: Distro = {
           (c) => installAgents(c, { opencode: !cachy }),
         ),
         step("nvim", "neovim plugins at lazy-lock.json", syncNeovimPlugins),
-        step(
-          "dictation",
-          "Hex push-to-talk dictation, hyprwhspr with local faster-whisper as the fallback",
-          (c) => {
-            // hyprwhspr's optional deps: suspend/resume handling and the mic-osd overlay
-            // (without python-gobject, setup tries to build PyGObject with pip)
-            pacman.install(["python-gobject", "python-dbus", "gtk4-layer-shell"]);
-            aurInstall(c.user, ["hyprwhspr", "hex-bin"]);
-            setupDictation(c);
-            setupHex(c);
-          },
-        ),
+        step("dictation", "Hex push-to-talk dictation", (c) => {
+          aurInstall(c.user, ["hex-bin"]);
+          setupHex(c);
+        }),
         step("docker", "docker group and service", docker),
         step(
           "services",
-          "networkmanager, sshd, bluetooth, cups, tailscale, reflector, ssh-agent",
+          "networkmanager, bluetooth, cups, tailscale, reflector, ssh-agent",
           services,
         ),
         ...(cachy
-          ? [step("hooks", "pacman hook writing the package lists into the repo", paclistHook)]
+          ? [step("hooks", "pacman hook writing the package lists into local state", paclistHook)]
           : []),
         step("firewall", "ufw rules", (c) => configureUfw(c)),
         step("fail2ban", "fail2ban sshd jail", (c) => configureFail2ban(c, jail())),
-        step("network", "MAC randomization, sshd hardening", (c) => {
-          randomizeMac();
-          hardenSshd(c);
-        }),
+        step("sshd", "harden sshd and enable after firewall and jail checks", startProtectedSsh),
+        step("network", "MAC randomization", randomizeMac),
         step("discovery", "mDNS through avahi", enableMdns),
         step("keys", "gpg, pass and ssh keys", configureKeys),
         step("hostname", "set the hostname", setHostname),
         step("flatpak", "flathub and flatpaks", flatpak),
       ],
       optional: [
+        ...standalone,
+        step("vscode", "restore missing VS Code extensions after the aur step", vscodeExtensions),
+        ...(cachy ? [antigravity] : []),
         step("greeter", "noctalia-greeter on greetd as the login screen", desktopGreeter),
         step(
           "gaming",
@@ -584,6 +638,18 @@ export const arch: Distro = {
       "thunderbird",
       "obsidian",
       "discord",
+      "soffice",
+      "remmina",
+      "nautilus",
+      "meld",
+      "gimp",
+      "darktable",
+      "digikam",
+      "vlc",
+      "gpu-screen-recorder",
+      "protonvpn-app",
+      "lm-studio",
+      "wg",
       "code",
       "1password",
       "google-chrome-stable",
@@ -606,7 +672,7 @@ export const arch: Distro = {
       "with-secrets",
       ...GO_TOOLS.map(goToolBin),
     );
-    if (cachy) v.commands("opendeck");
+    if (cachy) v.commands("opendeck", "winboat");
     verifyCommon(ctx, v);
 
     v.section("distro config");
@@ -639,15 +705,7 @@ export const arch: Distro = {
     v.check("in docker group", () =>
       capture("id", ["-nG", ctx.user.name]).stdout.split(/\s+/).includes("docker"),
     );
-    v.check("fail2ban jail.local", () => existsSync("/etc/fail2ban/jail.local"));
-    v.check(
-      "ufw ssh rule",
-      () => capture("sudo", ["-n", "grep", "-q", "dport 22", "/etc/ufw/user.rules"]).status === 0,
-    );
-    v.check("mac randomization", () =>
-      existsSync("/etc/NetworkManager/conf.d/randomize_mac_address.conf"),
-    );
-    v.check("sshd hardening", () => existsSync("/etc/ssh/sshd_config.d/10-hardening.conf"));
+    verifySecurity(ctx, v);
     v.check("mdns in nsswitch", () =>
       /^hosts:.*mdns_minimal/m.test(read("/etc/nsswitch.conf") ?? ""),
     );
