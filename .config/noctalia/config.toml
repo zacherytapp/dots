@@ -19,7 +19,8 @@ end = [
     "volume",
     "clipboard",
     "caffeine",
-    "session"
+    "session",
+    "battery"
 ]
 concave_edge_corners = true
 margin_edge = 0
