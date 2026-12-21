@@ -39,3 +39,10 @@ path=(
   $path
 )
 export PATH
+
+# Agent and SSH commands skip .zshrc. Load the nvm default once if the parent
+# shell didn't already select a version for Node-based tools such as Pi and Codex.
+if [[ ! -o interactive && -z ${NVM_BIN:-} && -s "$HOME/.config/nvm/nvm.sh" ]]; then
+  export NVM_DIR="$HOME/.config/nvm"
+  source "$NVM_DIR/nvm.sh"
+fi

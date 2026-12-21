@@ -15,4 +15,6 @@ PS1='[\u@\h \W]\$ '
 [ -f "$HOME/.julia/juliaup/completions/bash.sh" ] && source "$HOME/.julia/juliaup/completions/bash.sh"
 
 # Untracked machine-specific settings (e.g. PATH entries installers append).
-if [ -f "$HOME/.config/shell/local.sh" ]; then . "$HOME/.config/shell/local.sh"; fi
+if ! shopt -q login_shell && [[ -f "$HOME/.config/shell/local.sh" ]]; then
+  . "$HOME/.config/shell/local.sh"
+fi
