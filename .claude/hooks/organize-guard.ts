@@ -76,7 +76,7 @@ const ROOT_DOCS = [
   "contributors",
   "maintainers",
   "governance",
-  "glossary", // domain-modeling skill
+  "glossary",
   "glossary-map",
 ].flatMap((name) => [name, `${name}.*`]);
 

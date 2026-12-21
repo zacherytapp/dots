@@ -109,14 +109,9 @@
     "plannotator-visual-explainer": "off",
     "implement": "user-invocable-only",
     "merge-pr": "user-invocable-only",
-    "code-review": "off",
     "review-code": "off",
     "to-spec": "user-invocable-only",
-    "to-tickets": "user-invocable-only",
     "write-a-skill": "off",
-    "mattpocock-skills:prototype": "user-invocable-only",
-    "mattpocock-skills:research": "user-invocable-only",
-    "mattpocock-skills:wizard": "user-invocable-only",
     "anthropic-skills:brand-guidelines": "off",
     "anthropic-skills:built-in-browser": "off",
     "anthropic-skills:canvas-design": "off",
@@ -135,8 +130,7 @@
     "anthropic-skills:theme-factory": "off",
     "anthropic-skills:xlsx": "off",
     "plannotator-annotate": "off",
-    "plannotator-inbox": "off",
-    "setup-matt-pocock-skills": "off"
+    "plannotator-inbox": "off"
   },
   "hooks": {
     "SessionStart": [
@@ -383,7 +377,7 @@
     "command": "~/.claude/statusline/statusline.sh"
   },
   "enabledPlugins": {
-    "mattpocock-skills@claude-plugins-official": true,
+    "mattpocock-skills@claude-plugins-official": false,
     "plannotator@plannotator": false
   },
   "extraKnownMarketplaces": {

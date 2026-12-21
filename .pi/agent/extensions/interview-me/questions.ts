@@ -10,7 +10,7 @@ export interface Question {
   feedback?: string;
 }
 
-// Match the grilling skill's round format. Numbers are local to the author, not IDs.
+// Match the interview-me skill's round format. Numbers are local to the author, not IDs.
 export function parseRound(text: string, source: string): Question[] {
   const clean = stripVTControlCharacters(text).replace(/\r\n?/g, "\n").replace(/\t/g, "  ");
   // Keep offsets intact: fenced examples aren't questions, but code inside an option matters.
@@ -63,7 +63,7 @@ export function decision(q: Question) {
 export function reply(queue: Question[]) {
   if (!queue.length || queue.some((q) => !q.answer)) throw new Error("Incomplete round");
   return (
-    "My grill-with-docs answers:\n\n" +
+    "My interview-me answers:\n\n" +
     queue
       .map(
         (q, i) =>

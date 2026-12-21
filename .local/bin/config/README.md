@@ -76,12 +76,10 @@ The `claude`, `herdr` and `agents` steps add the tools themselves. The `agents` 
 any linked skill, rule, hook or settings file isn't the repo's copy, and runs `hook-doctor` to
 check every hook can run. `install.sh verify` repeats both checks.
 
-Matt Pocock's skills and Plannotator's come from upstream, not the repo. The official plugin is
-used wherever a harness has one: `mattpocock-skills` and `plannotator` in Claude Code (declared in
-`.claude/settings.json`), `mattpocock-skills` in Codex, `@plannotator/opencode` in OpenCode
-(`opencode.jsonc`) and `@plannotator/pi-extension` in pi. Every other combination gets the skills
-through `npx skills add -g` into `~/.agents/skills`. That install skips any name already there, so
-it never overwrites a local skill such as `babysit-pr`. Update the npx skills with `npx skills update -g`.
+Dots carries the selected Matt Pocock skills in `.agents/skills` with matching Claude links.
+Stow installs them alongside the local alternatives. Leave the full Matt Pocock plugins disabled
+to avoid duplicate commands. Plannotator uses its Claude, OpenCode and pi integrations and
+`npx skills add -g` for shared skills. The installer skips names already present.
 
 Pi loads the stowed files in `.pi/agent/extensions/`. The agents step installs dependencies from
 the repo root. For a manual setup run `pnpm install --frozen-lockfile` there before starting Pi.

@@ -79,7 +79,7 @@ function harness() {
   const start = () => {
     add({
       type: "message",
-      message: { role: "user", content: '<skill name="grill-with-docs" location="test">' },
+      message: { role: "user", content: '<skill name="interview-me" location="test">' },
     });
     emit("session_start");
     assistant(`${first}\n---\n${second}`);

@@ -6,6 +6,7 @@ node_modules/
 
 # Vendored skills: upstream owns their formatting (sources in .agents/.skill-lock.json)
 .agents/skills/api-design/
+.agents/skills/codebase-design/
 .agents/skills/performance-optimization/
 .agents/skills/write-a-skill/
 

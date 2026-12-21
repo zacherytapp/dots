@@ -12,7 +12,6 @@ import {
   mergedAntigravityMcpConfig,
   missingClaudeMcpServers,
   missingSkills,
-  pluginSkillNames,
 } from "./agents.ts";
 
 test("missingClaudeMcpServers lists the servers ~/.claude.json lacks", () => {
@@ -24,14 +23,6 @@ test("missingClaudeMcpServers lists the servers ~/.claude.json lacks", () => {
     missingClaudeMcpServers(some, "/h"),
     all.filter((n) => n !== "github" && n !== "forgejo"),
   );
-});
-
-test("pluginSkillNames takes the skill directory names from the manifest", () => {
-  const manifest = JSON.stringify({
-    skills: ["./skills/engineering/tdd", "./skills/productivity/grill-me"],
-  });
-  assert.deepEqual(pluginSkillNames(manifest), ["tdd", "grill-me"]);
-  assert.throws(() => pluginSkillNames("{}"));
 });
 
 test("missingSkills skips the repo's own skills and earlier installs, not dead links", () => {

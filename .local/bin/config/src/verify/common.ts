@@ -10,13 +10,11 @@ import { MIN_NVIM_MINOR, nvimVersion } from "../steps/editor.ts";
 import { MIN_JAVA, javaMajor } from "../steps/salesforce.ts";
 import {
   CLAUDE_PLUGINS,
-  CODEX_PLUGIN,
   PLANNOTATOR_SKILLS,
   STATUSLINE_CMD,
   agentLinkProblems,
   hookDoctorReport,
   missingClaudeMcpServers,
-  skillsLockPath,
 } from "../steps/agents.ts";
 import { PNPM_GLOBALS, pnpmPackageName } from "../steps/toolchains.ts";
 import type { Context } from "../lib/context.ts";
@@ -218,11 +216,6 @@ function verifyAgentSkills(ctx: Context, v: Verifier): void {
   const missingMcp = missingClaudeMcpServers(user.readFile(user.path(".claude.json")), user.home);
   v.check("claude code user-scope mcp servers added", () => missingMcp.length === 0);
   if (missingMcp.length > 0) console.log(`        missing: ${missingMcp.join(" ")}`);
-  v.check(`codex plugin ${CODEX_PLUGIN}`, () =>
-    (user.readFile(user.path(".codex", "config.toml")) ?? "").includes(
-      `[plugins."${CODEX_PLUGIN}"]`,
-    ),
-  );
   v.check("opencode plannotator plugin configured", () =>
     (user.readFile(user.path(".config", "opencode", "opencode.jsonc")) ?? "").includes(
       "@plannotator/opencode",
@@ -235,13 +228,6 @@ function verifyAgentSkills(ctx: Context, v: Verifier): void {
       existsSync(user.path(".claude", "skills", name, "SKILL.md")),
     );
   }
-  v.check("matt pocock skills for pi and opencode", () => {
-    const lock = user.readFile(skillsLockPath(user.home));
-    if (!lock) return false;
-    const skills = (JSON.parse(lock) as { skills?: Record<string, { source?: string }> }).skills;
-    const pocock = Object.entries(skills ?? {}).filter(([, s]) => s.source === "mattpocock/skills");
-    return pocock.length > 0 && pocock.every(([name]) => existsSync(skillDir(name)));
-  });
 }
 
 export function verifyIdentity(ctx: Context, v: Verifier): void {

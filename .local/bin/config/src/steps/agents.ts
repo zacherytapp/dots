@@ -3,7 +3,7 @@
 //   claude       Claude Code (native installer) and the pinned ClaudeCodeStatusLine clone
 //   herdr        herdr, plus its Claude Code integration (~/.claude/hooks/herdr-agent-state.sh)
 //   agents       plannotator (binary), pi and the pi packages in .pi/agent/settings.json,
-//                opencode, codex, then Matt Pocock's and plannotator's skills for each
+//                opencode, codex, then Plannotator's skills for each
 //                harness, Antigravity included (see installAgentSkills), the MCP
 //                servers for Claude Code (see claudeMcpServers) and Antigravity
 //                (see antigravityMcpServers), then a check that the stowed skills,
@@ -14,9 +14,8 @@
 // may rewrite it; claudeStatusline only adds statusLine to a file that lacks it.
 
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { note, warn } from "../lib/log.ts";
-import { fetchText } from "../lib/net.ts";
 import type { Context } from "../lib/context.ts";
 
 const STATUSLINE_REPO = "https://github.com/daniel3303/ClaudeCodeStatusLine";
@@ -182,27 +181,11 @@ function installCodex(ctx: Context): void {
   user.run("pnpm", ["add", "-g", "--allow-build=@openai/codex", "@openai/codex"]);
 }
 
-// Third-party skills. An official plugin wins where the harness has one; every
-// other harness gets the skills through the skills CLI (`npx skills add`):
-//
-//                 Matt Pocock's skills            plannotator
-//   Claude Code   plugin (claude-plugins-official) plugin (hooks) + npx skills
-//   Codex         plugin (mattpocock marketplace)  npx skills
-//   Pi            npx skills                       pi package (.pi/agent/settings.json) + npx skills
-//   OpenCode      npx skills                       plugin in .config/opencode/opencode.jsonc + npx skills
-//   Antigravity   links to the npx skills          links to the npx skills
-//
-// The skills CLI keeps Codex, Pi and OpenCode skills in ~/.agents/skills, the
-// directory the repo's own skills are stowed into, so a skill already there
-// (one of ours, or installed before) is never reinstalled or overwritten.
-// Antigravity reads none of the shared directories, so linkAntigravitySkills
-// links every skill from ~/.agents/skills and ~/.claude/skills into its own.
+// Dots supplies the curated Matt Pocock skills through Stow. Only Plannotator
+// needs a separate skills install for the shared directory and Claude.
 
 /** Pinned so a new machine gets the CLI these steps were tested with. */
 export const SKILLS_CLI = "skills@1.9.0";
-const POCOCK_REPO = "mattpocock/skills";
-const POCOCK_PLUGIN_MANIFEST =
-  "https://raw.githubusercontent.com/mattpocock/skills/main/.claude-plugin/plugin.json";
 const PLANNOTATOR_REPO = "backnotprop/plannotator";
 export const PLANNOTATOR_SKILLS = [
   "plannotator",
@@ -218,18 +201,7 @@ export const CLAUDE_MARKETPLACES = {
   "claude-plugins-official": "anthropics/claude-plugins-official",
   plannotator: "backnotprop/plannotator",
 };
-export const CLAUDE_PLUGINS = [
-  "mattpocock-skills@claude-plugins-official",
-  "plannotator@plannotator",
-];
-export const CODEX_PLUGIN = "mattpocock-skills@mattpocock";
-
-/** Skill names the plugin manifest lists: the set Claude Code and Codex get. */
-export function pluginSkillNames(manifest: string): string[] {
-  const skills = (JSON.parse(manifest) as { skills?: unknown }).skills;
-  if (!Array.isArray(skills)) throw new Error("plugin manifest lists no skills");
-  return skills.filter((s): s is string => typeof s === "string").map((s) => basename(s));
-}
+export const CLAUDE_PLUGINS = ["plannotator@plannotator"];
 
 /**
  * `skills` that neither the repo nor an earlier install already put in ~/.agents/skills.
@@ -242,11 +214,6 @@ export function missingSkills(skills: readonly string[], repoDir: string, home: 
       !existsSync(join(repoDir, ".agents", "skills", s, "SKILL.md")) &&
       !existsSync(join(home, ".agents", "skills", s, "SKILL.md")),
   );
-}
-
-/** Installed skills tracked in the skills CLI lock (`$XDG_STATE_HOME/skills`). */
-export function skillsLockPath(home: string): string {
-  return join(home, ".local", "state", "skills", ".skill-lock.json");
 }
 
 function npxSkills(ctx: Context, repo: string, skills: readonly string[], agents: string[]): void {
@@ -283,20 +250,6 @@ function installClaudePlugins(ctx: Context): void {
     }
     for (const id of missing) user.run(claude, ["plugin", "install", id, "--scope", "user"]);
   });
-}
-
-/** ~/.codex/config.toml isn't stowed, so codex may record the plugin itself. */
-function installCodexPlugin(ctx: Context): void {
-  const { user } = ctx;
-  const config = user.readFile(user.path(".codex", "config.toml")) ?? "";
-  if (config.includes(`[plugins."${CODEX_PLUGIN}"]`)) {
-    return note(`codex plugin already installed: ${CODEX_PLUGIN}`);
-  }
-  const codex = user.which("codex") ?? "codex";
-  if (!config.includes("[marketplaces.mattpocock]")) {
-    user.run(codex, ["plugin", "marketplace", "add", POCOCK_REPO]);
-  }
-  user.run(codex, ["plugin", "add", CODEX_PLUGIN]);
 }
 
 // MCP servers. opencode (.config/opencode/opencode.jsonc) and pi
@@ -486,9 +439,6 @@ function linkAntigravitySkills(ctx: Context): void {
 
 export function installAgentSkills(ctx: Context): void {
   installClaudePlugins(ctx);
-  installCodexPlugin(ctx);
-  const pocock = pluginSkillNames(fetchText(POCOCK_PLUGIN_MANIFEST));
-  npxSkills(ctx, POCOCK_REPO, pocock, ["pi", "opencode"]);
   npxSkills(ctx, PLANNOTATOR_REPO, PLANNOTATOR_SKILLS, ["claude-code", "codex", "pi", "opencode"]);
   if (ctx.user.which("antigravity")) linkAntigravitySkills(ctx);
 }

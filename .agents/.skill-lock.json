@@ -28,6 +28,17 @@
       "skillFolderHash": "f5d5abdf47ee8817f71a481eaaff9484bccdeda7",
       "installedAt": "2026-12-20T20:18:27.000Z",
       "updatedAt": "2026-12-20T20:18:27.000Z"
+    },
+    "codebase-design": {
+      "source": "mattpocock/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/mattpocock/skills.git",
+      "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
+      "skillPath": "skills/engineering/codebase-design/SKILL.md",
+      "skillFolderHash": "4cbe1c131e1ea54109cb1e4e5f3c505810db6606",
+      "pluginName": "mattpocock-skills",
+      "installedAt": "2026-11-24T14:28:56.195Z",
+      "updatedAt": "2026-11-24T14:28:56.195Z"
     }
   },
   "dismissed": {

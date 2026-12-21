@@ -6,7 +6,6 @@
   ],
   "skills": [
     "!skills/handoff/SKILL.md",
-    "!skills/claude-handoff/SKILL.md",
     "!skills/find-skills/SKILL.md",
     "!skills/sf-*/SKILL.md",
     "!skills/review-code/SKILL.md",

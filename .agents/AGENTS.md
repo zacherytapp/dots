@@ -19,6 +19,8 @@
 - `CLAUDE.md` is a symlink to this file.
 - Don't add a `package.json`, lockfile or formatter config here; use the repo-root tooling.
 
+The Matt Pocock skills and adaptations carry the [upstream MIT license](LICENSE.mattpocock).
+
 ## Local custom skills
 
 This exhaustive list is checked against skill directories not recorded in `.skill-lock.json`:
@@ -27,13 +29,16 @@ This exhaustive list is checked against skill directories not recorded in `.skil
 - `document` — record decisions as ADRs, write docs that explain why, and detect doc drift from git history (slimmed from addyosmani/agent-skills `documentation-and-adrs`)
 - `file-pr` — create clear pull requests on GitHub or Forgejo
 - `fix-pr` — triage PR feedback, fix it with `implement`, update the PR and drive CI to green; `scripts/feedback.ts` lists open threads and failing checks and replies to and resolves threads
-- `handoff` — hand the conversation to a fresh background agent in Claude Code, OpenCode or Pi
+- `handoff` — start a new T3 Code thread, Orca chat or background session in Claude Code, OpenCode or Pi
 - `implement` — build a spec, tickets or task list in thin, verifiable slices through subagents
 - `interview-me` — interview the user in rounds over a design tree of decisions until every branch is settled
 - `interview-with-ui` — run the `interview-me` interview on a local browser page (`scripts/interview.ts`)
 - `merge-pr` — merge a PR and clean up
+- `retro` — suggest improvements based on a coding session (adapted from mattpocock/skills)
 - `review-code` — review a diff, branch or PR on five axes and report blocker/nit findings, posting them on the PR when there is one and re-reviewing only commits since your last review; `REFERENCE.md` holds sizing, description, dependency and etiquette policy, and `scripts/review.ts` (with `scripts/host.ts`, shared with `fix-pr`) finds the last reviewed commit and posts reviews through `gh` or `gt`
 - `secure-and-harden` — threat-model, then harden code that handles untrusted input, auth, secrets, personal data, dependencies or LLM output
 - `simplify` — simplify working code for clarity while preserving exact behavior (slimmed from addyosmani/agent-skills `code-simplification`)
+- `tdd` — test changes with red-green-refactor (condensed from [Addy Osmani’s test-driven-development](https://github.com/addyosmani/agent-skills/blob/main/skills/test-driven-development/SKILL.md))
 - `to-spec` — synthesize the conversation into a versioned spec, then offer `to-tasks` via a subagent (slimmed from mattpocock/skills `to-spec`)
 - `to-tasks` — break a spec or clear requirements into ordered, implementable tasks
+- `triage` — classify issues and external PRs and write agent briefs using the shared interview workflow (adapted from mattpocock/skills)

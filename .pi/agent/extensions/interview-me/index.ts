@@ -3,9 +3,9 @@ import { stripVTControlCharacters } from "node:util";
 import { merge, parseRound, reply, type Question } from "./questions.ts";
 import { panel } from "./panel.ts";
 
-const name = "grill-with-docs";
-const skill = /^<skill name="grill-with-docs" /;
-const instructions = `Only during the requested grill-with-docs interview: use read to load the grilling and domain-modeling SKILL.md files if not already loaded (Pi has no Skill tool). Follow both, including glossary and ADR updates. The terminal collects decisions across turns. Use this exact format for each ready question, including new questions unlocked by teammate results:
+const name = "interview-me";
+const skill = /^<skill name="interview-me" /;
+const instructions = `Only during the requested interview-me interview: the terminal collects decisions across turns. Use this exact format for each ready question, including new questions unlocked by teammate results:
 ❓ **Q1** - **Title**: Full question and options
 
 ➡️ Recommended answer
@@ -156,7 +156,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("session_shutdown", reset);
 
   pi.registerCommand(name, {
-    description: "Start a documented design interview: /grill-with-docs [topic]",
+    description: "Start a design interview: /interview-me [topic]",
     async handler(args, ctx) {
       if (queue.length)
         return void ctx.ui.notify(
