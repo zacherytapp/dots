@@ -68,9 +68,7 @@ hl.bind(mainMod .. " + P", hl.dsp.exec_cmd(COLOR_PICKER))
 -- Dictation (Hex, push-to-talk): hold ALT+SPACE to record; letting go of SPACE
 -- stops and pastes at the cursor of the focused window. It's Hex's own default
 -- key (dictation_hotkey option+space), but Hyprland ignores the key Hex records
--- through the portal, so its CLI is bound here instead. hyprwhspr is still
--- installed: swap the commands back for
--- `echo start|release > "$XDG_RUNTIME_DIR/hyprwhspr/recording_control"`.
+-- through the portal, so its CLI is bound here instead.
 -- Not a release bind: one only fires if ALT is still down when SPACE comes up,
 -- so letting go of ALT first left it recording and the take never pasted. A
 -- timer watches SPACE instead, whatever order the keys come up in.
