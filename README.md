@@ -8,7 +8,7 @@ Want to install it or see how it works? The installer, stow and testing docs are
 
 ## OS & desktop
 
-- **[CachyOS](https://cachyos.org)** on my main machine; plain **Arch** works too. The installer also handles Fedora 44+ and Ubuntu 26.04+
+- **[CachyOS](https://cachyos.org)** on my main machine; plain **Arch** works too. Ubuntu, Debian and Fedora get applications only, with CLI defaults and optional GUI apps
 - **[Hyprland](https://hypr.land)** (0.55+, Lua config), started through **uwsm**
 - **[Noctalia](https://noctalia.dev)** shell for the bar, launcher, notifications, lock screen, OSD, clipboard and screenshots
 - **noctalia-greeter** on **greetd** for the login screen
@@ -52,7 +52,6 @@ Want to install it or see how it works? The installer, stow and testing docs are
 - **Rust** through rustup with rust-analyzer
 - **Python** with uv, pipx and pyenv
 - Ruby, PHP/Composer, Lua/luarocks
-- Homebrew on Fedora and Ubuntu
 
 ## Infrastructure & containers
 
@@ -72,18 +71,12 @@ Want to install it or see how it works? The installer, stow and testing docs are
 
 ## Self-hosted speech-to-text
 
-Push-to-talk dictation that runs entirely on my machine. No audio leaves it.
+Push-to-talk dictation uses a local speech model.
 
-- **[Hex](https://github.com/anomalyco/hex)** (on trial) does the recording and transcription and pastes the text into whatever window has focus. It runs as the `hex.service` user unit and manages its own speech model and settings
+- **[Hex](https://github.com/anomalyco/hex)** does the recording and transcription and pastes the text into whatever window has focus. It runs as the `hex.service` user unit and manages its own speech model and settings
 - **Hold `ALT+SPACE` to talk, release to transcribe.** A Hyprland keybind drives `hex dictation start|stop`, not Hex's portal shortcut
 
-The previous setup is still installed, and swapping the keybind's commands brings it back:
-
-- **[hyprwhspr](https://github.com/goodroot/hyprwhspr)** does the recording and pastes the text into whatever window has focus
-- **[faster-whisper](https://github.com/SYSTRAN/faster-whisper)** does the transcription. It uses `large-v3-turbo` on an NVIDIA GPU with CUDA and `small` on CPU-only machines
-- **Offline only.** The installer downloads the model, and a systemd drop-in blocks model downloads after that. Cloud backends are never used
-- **Primed for tech vocabulary.** An initial prompt lists terms like Hyprland, Apex, LWC, tmux and kubectl so they're spelled right
-- Runs as a systemd user service that starts with the graphical session
+Check model readiness with `hex status`. To keep transcripts local, leave post-processing and transformations disabled in both global and app-specific modes.
 
 ## Apps
 
