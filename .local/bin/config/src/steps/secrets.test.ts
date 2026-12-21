@@ -8,6 +8,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -98,6 +99,64 @@ exec "$@"
     chmodSync(token, 0o600);
     if (dir === store) assert.equal(run().stdout, "started\n");
   }
+});
+
+test("with-secrets caches op lookups privately and falls back to stale cache on op failure", (t) => {
+  const { root, refs, store } = setup(t);
+  const refsFile = join(refs, "demo.env");
+  writeFileSync(refsFile, "DEMO=op://fixture/item/field\n", { mode: 0o600 });
+  writeFileSync(join(store, "op-service-account"), "fixture", { mode: 0o600 });
+  const counterFile = join(root, "op-calls");
+  const failFlag = join(root, "op-fail");
+  writeFileSync(
+    join(root, "op"),
+    `#!/bin/bash
+printf 'x' >> "${counterFile}"
+if [[ -e "${failFlag}" ]]; then
+  echo "[ERROR] Too many requests. Your client has been rate-limited." >&2
+  exit 1
+fi
+[[ $OP_SERVICE_ACCOUNT_TOKEN == fixture ]] || exit 1
+export DEMO='literal $(false)'
+shift 4
+exec "$@"
+`,
+    { mode: 0o700 },
+  );
+  const runWith = (extraEnv: Record<string, string> = {}) =>
+    spawnSync(
+      resolve(".local/bin/with-secrets"),
+      [
+        "demo",
+        "--",
+        "bash",
+        "-c",
+        '[[ $DEMO == "literal \\$(false)" && ! -v OP_SERVICE_ACCOUNT_TOKEN ]] && echo started',
+      ],
+      {
+        encoding: "utf8",
+        env: { HOME: root, XDG_CONFIG_HOME: root, PATH: root + ":/usr/bin:/bin", ...extraEnv },
+      },
+    );
+
+  // First run populates cache (1 op call); second run hits cache (still 1 op call).
+  assert.equal(runWith().stdout, "started\n");
+  assert.equal(runWith().stdout, "started\n");
+  assert.equal(statSync(counterFile).size, 1);
+
+  const cacheDir = join(root, ".cache", "with-secrets");
+  const cacheFile = join(cacheDir, "demo.env");
+  assert.equal(statSync(cacheDir).mode & 0o777, 0o700);
+  assert.equal(statSync(cacheFile).mode & 0o777, 0o600);
+
+  // Simulate op rate limit after TTL expiry: stale cache should still succeed.
+  writeFileSync(failFlag, "1");
+  const past = new Date(Date.now() - 10_000);
+  utimesSync(cacheFile, past, past);
+  const stale = runWith({ WITH_SECRETS_CACHE_TTL: "1" });
+  assert.equal(stale.status, 0);
+  assert.equal(stale.stdout, "started\n");
+  assert.equal(statSync(counterFile).size, 2);
 });
 
 test("local-keys keeps private settings out of shared JSON and restores them from private files", (t) => {
