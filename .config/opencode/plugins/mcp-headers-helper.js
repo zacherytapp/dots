@@ -10,7 +10,6 @@ const run = promisify(execFile);
 const bearer = `${homedir()}/.local/bin/mcp-bearer-header`;
 
 const HELPERS = {
-  context7: [bearer, "context7"],
   github: [bearer, "github"],
 };
 

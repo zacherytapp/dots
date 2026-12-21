@@ -335,11 +335,6 @@ export function claudeMcpServers(home: string): Record<string, object> {
   return {
     browse: { type: "stdio", command: bin("browse"), args: ["mcp"] },
     forgejo: { type: "stdio", command: bin("forgejo-mcp-claude") },
-    context7: {
-      type: "http",
-      url: "https://mcp.context7.com/mcp",
-      headersHelper: bearer("context7"),
-    },
     github: {
       type: "http",
       url: "https://api.githubcopilot.com/mcp/",
@@ -374,8 +369,8 @@ function installClaudeMcpServers(ctx: Context): void {
 
 /**
  * Antigravity's servers: claudeMcpServers plus browserMcpServers, since it has
- * no per-project servers. It has no headersHelper, so context7 and github run their official stdio servers
- * through with-secrets wrappers instead of the hosted HTTP endpoints, and it
+ * no per-project servers. It has no headersHelper, so github runs its official stdio server
+ * through a with-secrets wrapper instead of the hosted HTTP endpoint, and it
  * doesn't expand ~, so every path is absolute.
  */
 export function antigravityMcpServers(home: string): Record<string, object> {
@@ -386,7 +381,6 @@ export function antigravityMcpServers(home: string): Record<string, object> {
     const { type, ...rest } = def as { type: string };
     if (type === "stdio") servers[name] = rest;
   }
-  servers.context7 = { command: bin("context7-mcp-stdio") };
   servers.github = { command: bin("github-mcp-stdio") };
   return servers;
 }

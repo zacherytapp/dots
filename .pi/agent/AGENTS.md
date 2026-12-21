@@ -11,7 +11,3 @@ In `~/Projects/dots`, work directly on `main` without branches or worktrees. Els
 Before editing a worktree, run `git rev-parse --git-path info/exclude` and add `.claude-session` to the file it names if missing. Read the claim in the worktree root. A different owner's claim under two hours old means use another checkout or ask the user. Ask about malformed claims. For an absent, stale (at least two hours old) or own claim, write two lines to `.claude-session`: `$PI_SESSION_ID` (or a unique dispatcher-assigned name) and the output of `date -u +%FT%TZ`. Recheck ownership and refresh hourly. Remove only your own claim when finished. Keep this filename for Claude and `project-cleanup` compatibility.
 
 When delegating, fetch the spec and tickets once. Save them as `.tmp/spec-<n>/spec.md` and `ticket-<n>.md` alongside it. Give each subagent absolute paths, the worktree to claim and the project's touch-points doc if present (authcore: `docs/agents/touch-points.md`). Subagents read these files rather than re-fetching.
-
-## Library documentation
-
-Use Context7 via `mcp` for library docs. Unless given an exact `/org/project` ID, call `resolve-library-id` with the library name and user's question. Prefer exact names, relevant descriptions, strong snippet coverage, High or Medium source reputation and higher benchmarks. Retry alternate names or phrasing for poor matches. Select a version-specific ID when requested. Call `query-docs` with that ID and the full question, then answer from the retrieved docs.

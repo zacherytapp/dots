@@ -36,12 +36,7 @@
         "type": "local",
         "command": ["{env:HOME}/.local/bin/forgejo-mcp-claude"]
       },
-      // Auth headers for these come from plugins/mcp-headers-helper.js.
-      "context7": {
-        "type": "remote",
-        "url": "https://mcp.context7.com/mcp",
-        "oauth": false
-      },
+      // Auth headers for this come from plugins/mcp-headers-helper.js.
       "github": {
         "type": "remote",
         "url": "https://api.githubcopilot.com/mcp/",
