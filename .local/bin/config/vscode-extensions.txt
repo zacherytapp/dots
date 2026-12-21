@@ -10,6 +10,7 @@ financialforce.lana
 github.vscode-github-actions
 golang.go
 graphql.vscode-graphql-syntax
+illixion.vscode-vibrancy-continued
 jackpaget.gruvbox-glass
 jonathanharty.gruvbox-material-icon-theme
 ms-azuretools.vscode-azure-github-copilot
