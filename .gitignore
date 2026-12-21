@@ -36,3 +36,5 @@ __pycache__/
 # Agent scratch space (see ~/.claude/rules/core-rules.md)
 /tmp/
 /.tmp/
+
+/.config/hypr/hyprland.lua.t3-capture-backup-*
