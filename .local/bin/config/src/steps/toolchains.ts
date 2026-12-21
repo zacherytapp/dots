@@ -68,7 +68,7 @@ export function missingPnpmGlobals(ctx: Context, specs: readonly string[]): stri
  * current LTS as the default, standalone pnpm and its globals. The Claude Code
  * hooks need Node 24+, which every current LTS satisfies.
  */
-export function installNode(ctx: Context, extraGlobals: readonly string[] = []): void {
+export function installNodeRuntime(ctx: Context): void {
   const { user } = ctx;
   user.mkdir(user.nvmDir);
   if (!existsSync(`${user.nvmDir}/nvm.sh`)) {
@@ -108,7 +108,11 @@ export function installNode(ctx: Context, extraGlobals: readonly string[] = []):
       user.run("rm", ["-rf", tmpHome]);
     }
   }
+}
 
+export function installNode(ctx: Context, extraGlobals: readonly string[] = []): void {
+  installNodeRuntime(ctx);
+  const { user } = ctx;
   // only the missing globals, so a re-run doesn't upgrade or relink the rest
   const missing = missingPnpmGlobals(ctx, [...PNPM_GLOBALS, ...extraGlobals]);
   if (missing.length === 0) return note("pnpm globals already installed");
