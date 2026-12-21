@@ -40,3 +40,45 @@ __pycache__
 ^/\.markdownlint\.json
 # Herdr mod sources: built into .config/herdr-app/mods/ by `pnpm build:herdr`
 ^/\.config/herdr-app/src
+
+# Keep private keys, credentials and host overrides out of HOME even if untracked.
+^/\.ssh/(?!config$|control(/|$)).+
+^/\.ssh/control/(?!\.keep$).+
+^/\.(gnupg|aws|netrc|git-credentials|claude\.json)
+^/\.config/(gh/hosts\.yml|gitea-cli|1Password|credstore|credstore\.encrypted|with-secrets)
+^/\.claude/(\.credentials\.json|projects|history\.jsonl)
+^/\.codex/auth\.json
+^/\.pi/agent/(auth\.json|sessions|git|npm)
+\.env(\.(?!example$).*)?
+^/\.config/(shell/local\.sh|hypr/local|cachy/pkglist\.ignore)
+^/\.config/hypr/hyprland\.lua\.t3-capture-backup-.*
+^/\.config/herdr/(.*\.(log|sock)|session\.json|\.plugins\.lock)
+^/\.agents/\.pi/tasks
+^/\.worktrees?
+^/\.local/state
+^/\.cache
+.*\.pre-.*
+.*\.prebnet
+^/\.config/(git/ignore|autostart|mimeapps\.list)
+^/\.config/herdr-app/(.*\.sock|\.migration-backup|data|frame|mission-control|telemetry|update-notes.*)
+^/\.config/herdr-app/(installed|seen|shared|view|window)\.json
+^/\.pi/agent/(background-tasks|(mcp-cache|mcp-last-seen-version|mcp-onboarding|models-store)\.json)
+^/\.config/opencode/service\.json
+^/\.local/share/opencode/auth\.json
+^/\.config/git/local\.inc
+^/\.password-store
+^/Downloads
+^/\.local/share/nvim
+^/\.vscode/extensions
+^/\.config/Code/(?!User(/|$)).+
+^/\.config/Code/User/(?!(settings|keybindings|mcp)\.json$|snippets(/|$)).+
+^/\.pi/agent/models\.json
+^/\.claude/hooks/herdr-agent-state\.sh
+^/\.config/zsh/local\.zsh
+
+# Herdr generated files and per-user installations
+^/\.local/bin/(herdr|herdr-app|herdr-core|hc|\.herdr-.*)
+^/\.local/share/(herdr-app|applications/herdr-app\.desktop|icons/hicolor/scalable/apps/herdr-app\.svg)
+^/\.config/herdr/(session-snapshots|release-notes\.json|noctalia-colors\.toml)
+^/\.config/herdr-app/(windows\.json|AGENTS\.md|[^/]+\.d\.ts|icons|.*\.error|.*\.reset-.*)
+^/\.config/herdr-app/mods/[^/]+/(icons|.*\.d\.ts|jsconfig\.json)
