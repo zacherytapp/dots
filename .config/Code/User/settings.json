@@ -242,4 +242,8 @@
     "**/.forgejo/workflows/*.yml",
     "**/.forgejo/workflows/*.yaml"
   ],
+  "salesforcedx-vscode-metadata.sourceTracking.enableConflictDetection": false,
+  "vsCodeSfdxHardis.showCommandsDetails": true,
+  "vsCodeSfdxHardis.autocloseCommands": [],
+  "remote.autoForwardPortsSource": "hybrid",
 }
