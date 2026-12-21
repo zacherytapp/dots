@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Bootstrap for the TypeScript installer in src/. This is the only piece that has
 # to be shell: it runs before Node.js exists. On the first run it fetches the
-# latest Node.js ${NODE_MAJOR}.x from nodejs.org into the real user's cache and
+# latest Node.js ${NODE_MAJOR}.x from nodejs.org into a per-privilege cache and
 # checks it against the release's SHASUMS256.txt, whose signature is verified
 # with the Node.js release keys from github.com/nodejs/release-keys (a second
 # host, so a compromised nodejs.org alone can't pass). Later runs reuse that
-# copy; delete ~/.cache/dots-setup to fetch a newer one. Every argument goes to
+# copy. Root only uses /var/cache/dots-setup. Every argument goes to
 # src/main.ts.
 #
 #   sudo ./install.sh              all default steps for this distro
@@ -13,31 +13,40 @@
 #   ./install.sh --list            list the steps
 #   ./install.sh verify            check the result, as your normal user
 #
-# Settings: USER_NAME, USER_EMAIL, SETUP_HOSTNAME, LOCAL_IP (prompted for when
+# Settings: USER_NAME, USER_EMAIL, SETUP_HOSTNAME (prompted for when
 # unset and interactive), NONINTERACTIVE=1, SKIP_UPGRADE=1.
 set -euo pipefail
+
+if (( EUID == 0 )); then
+  export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root
+  unset NODE_OPTIONS NODE_PATH NODE_COMPILE_CACHE TAR_OPTIONS XDG_CONFIG_HOME
+fi
 
 NODE_MAJOR=24
 RELEASE_KEYS=https://raw.githubusercontent.com/nodejs/release-keys/HEAD/gpg-only-active-keys/pubring.kbx
 SETUP_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 
-real_user=${SUDO_USER:-$(id -un)}
-real_home=$(getent passwd "$real_user" | cut -d: -f6)
-cache="$real_home/.cache/dots-setup"
-node_dir="$cache/node-v$NODE_MAJOR"
-
-# the cache belongs to the user even when this runs under sudo
-as_real() {
-  if [ "$(id -un)" = "$real_user" ]; then
-    "$@"
-  else
-    sudo -u "$real_user" -H "$@"
+cache=/var/cache/dots-setup
+if (( EUID == 0 )); then
+  # link-skills.ts also runs this binary as the invoking user.
+  if [[ ! -e $cache ]]; then mkdir -m 755 "$cache"; fi
+  if [[ -L $cache || ! -d $cache || $(stat -c %u:%a "$cache") != 0:755 ]]; then
+    echo "install.sh: unsafe root cache: $cache" >&2
+    exit 1
   fi
-}
+elif [[ ! -x $cache/node-v$NODE_MAJOR-linux ]]; then
+  cache="$HOME/.cache/dots-setup"
+  mkdir -p "$cache"
+fi
+node="$cache/node-v$NODE_MAJOR-linux"
+if (( EUID == 0 )) && [[ -L $node || ( -e $node && ( ! -f $node || $(stat -c %u:%a "$node") != 0:755 ) ) ]]; then
+  echo "install.sh: unsafe cached executable: $node" >&2
+  exit 1
+fi
 
 # https only, redirects included (the same flags as src/lib/net.ts)
 fetch() {
-  as_real curl --proto =https --proto-redir =https --tlsv1.2 -fsSL --retry 3 -o "$1" "$2"
+  curl -q --proto =https --proto-redir =https --tlsv1.2 -fsSL --retry 3 -o "$1" "$2"
 }
 
 ensure_tools() {
@@ -65,7 +74,7 @@ ensure_tools() {
 }
 
 fetch_node() {
-  local arch base tmp file log
+  local arch base file log
   case "$(uname -m)" in
   x86_64) arch=x64 ;;
   aarch64 | arm64) arch=arm64 ;;
@@ -76,17 +85,13 @@ fetch_node() {
   esac
   base="https://nodejs.org/dist/latest-v${NODE_MAJOR}.x"
 
-  as_real mkdir -p "$cache"
-  tmp=$(as_real mktemp -d "$cache/tmp.XXXXXX")
-  # shellcheck disable=SC2064 # expand now, the variable is local
-  trap "as_real rm -rf '$tmp'" EXIT
+  tmp=$(mktemp -d "$cache/tmp.XXXXXX")
+  trap 'rm -rf -- "$tmp"' EXIT
 
   fetch "$tmp/SHASUMS256.txt" "$base/SHASUMS256.txt"
   fetch "$tmp/SHASUMS256.txt.sig" "$base/SHASUMS256.txt.sig"
   fetch "$tmp/release-keys.kbx" "$RELEASE_KEYS"
-  # output captured, not redirected into $tmp: a root redirect there would
-  # leave a root-owned file in the cache and follow a symlink planted in it
-  if ! log=$(as_real gpgv --keyring "$tmp/release-keys.kbx" "$tmp/SHASUMS256.txt.sig" "$tmp/SHASUMS256.txt" 2>&1); then
+  if ! log=$(gpgv --keyring "$tmp/release-keys.kbx" "$tmp/SHASUMS256.txt.sig" "$tmp/SHASUMS256.txt" 2>&1); then
     echo "$log" >&2
     echo "install.sh: $base/SHASUMS256.txt is not signed by a Node.js release key" >&2
     exit 1
@@ -100,18 +105,16 @@ fetch_node() {
   fetch "$tmp/$file" "$base/$file"
   # exact match on the name: grep would read its dots as wildcards
   (cd "$tmp" && awk -v f="$file" '$2 == f' SHASUMS256.txt | sha256sum -c --strict --quiet -)
-  as_real tar -xzf "$tmp/$file" -C "$tmp"
-  # as the user, like everything in the cache: root rm -rf would follow a
-  # symlinked ~/.cache or ~/.cache/dots-setup out of the home
-  as_real rm -rf "$node_dir"
-  as_real mv "$tmp/${file%.tar.gz}" "$node_dir"
-  as_real rm -rf "$tmp"
+  tar -xOzf "$tmp/$file" "${file%.tar.gz}/bin/node" >"$tmp/node"
+  chmod 755 "$tmp/node"
+  mv -T "$tmp/node" "$node"
+  rm -rf -- "$tmp"
   trap - EXIT
 }
 
-if [ ! -x "$node_dir/bin/node" ]; then
+if [ ! -x "$node" ]; then
   ensure_tools
   fetch_node
 fi
 
-exec "$node_dir/bin/node" --disable-warning=ExperimentalWarning "$SETUP_DIR/src/main.ts" "$@"
+exec "$node" --disable-warning=ExperimentalWarning "$SETUP_DIR/src/main.ts" "$@"
