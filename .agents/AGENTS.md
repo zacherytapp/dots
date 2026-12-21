@@ -23,15 +23,17 @@
 
 This exhaustive list is checked against skill directories not recorded in `.skill-lock.json`:
 
-- `babysit-pr` — keep GitHub, Forgejo and Gitea pull requests merge-ready
-- `file-pr` — create clear pull requests with the correct host CLI
+- `babysit-pr` — keep GitHub and Forgejo pull requests merge-ready
+- `document` — record decisions as ADRs, write docs that explain why, and detect doc drift from git history (slimmed from addyosmani/agent-skills `documentation-and-adrs`)
+- `file-pr` — create clear pull requests on GitHub or Forgejo
+- `fix-pr` — triage PR feedback, fix it with `implement`, update the PR and drive CI to green; `scripts/feedback.ts` lists open threads and failing checks and replies to and resolves threads
 - `handoff` — hand the conversation to a fresh background agent in Claude Code, OpenCode or Pi
-- `incremental-implementation` — deliver changes in thin, verifiable slices
+- `implement` — build a spec, tickets or task list in thin, verifiable slices through subagents
 - `interview-me` — interview the user in rounds over a design tree of decisions until every branch is settled
 - `interview-with-ui` — run the `interview-me` interview on a local browser page (`scripts/interview.ts`)
-- `merge-pr-into-main` — merge a PR and clean up
-- `pr-host` — shared PR host, state, CI and comment operations for GitHub, Forgejo and Gitea (`scripts/pr.ts`)
-- `review-and-commit` — review changes and create scoped commits
-- `review-code` — review a diff, branch or PR on five axes and report blocker/nit findings, posting them on the PR when there is one
+- `merge-pr` — merge a PR and clean up
+- `review-code` — review a diff, branch or PR on five axes and report blocker/nit findings, posting them on the PR when there is one and re-reviewing only commits since your last review; `REFERENCE.md` holds sizing, description, dependency and etiquette policy, and `scripts/review.ts` (with `scripts/host.ts`, shared with `fix-pr`) finds the last reviewed commit and posts reviews through `gh` or `gt`
 - `secure-and-harden` — threat-model, then harden code that handles untrusted input, auth, secrets, personal data, dependencies or LLM output
+- `simplify` — simplify working code for clarity while preserving exact behavior (slimmed from addyosmani/agent-skills `code-simplification`)
+- `to-spec` — synthesize the conversation into a versioned spec, then offer `to-tasks` via a subagent (slimmed from mattpocock/skills `to-spec`)
 - `to-tasks` — break a spec or clear requirements into ordered, implementable tasks

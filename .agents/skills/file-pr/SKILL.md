@@ -1,6 +1,6 @@
 ---
 name: file-pr
-description: Creates clear pull requests on GitHub and Forgejo. Use when the user asks to open, create, or file a pull request.
+description: Creates clear pull requests on GitHub or Forgejo. Use when the user asks to open, create, or file a pull request.
 ---
 
 # File a Pull Request
@@ -8,18 +8,41 @@ description: Creates clear pull requests on GitHub and Forgejo. Use when the use
 ## 1. Prepare the branch
 
 - Read the user's request, repository instructions, and pull request template.
-- Resolve the **base remote** (the repository the PR targets) and its default branch with `node ~/.agents/skills/pr-host/scripts/pr.ts base` ([pr-host](../pr-host/SKILL.md)), unless the user names another base. The **head remote** is one you can push to; the two differ on a fork. Fetch the base remote, then inspect `<base-remote>/<base>..HEAD`.
-- Confirm the diff holds only the intended work. Rebase or merge the current base by project convention, asking before rewriting shared history, and squash fixup commits.
+- Resolve the **base remote** (the repository the PR targets) and its default branch, unless the user names another base. The **head remote** is one you can push to; the two differ on a fork. Fetch the base remote, then inspect `<base-remote>/<base>..HEAD`.
+- Confirm the diff holds only the intended work. Before the branch's first push, rebase or merge the current base by project convention and squash fixup commits. Once it is pushed, only add commits: rewriting a published branch needs a force-push, which the PR skills never do.
 
 When this step creates a worktree or branch, create it with `git worktree add --no-track -b <branch> .worktrees/<name> <base>` so it doesn't track the base, then publish with `git push -u origin <branch>`.
 
 ## 2. Write the title
 
-Use the repository's format, else the [Conventional Commits fallback](../review-and-commit/SKILL.md#conventional-commits-fallback), with the text after the prefix naming the outcome a reader cares about in plain words.
+Use the repository's format, else Conventional Commits 1.0.0: `<type>(<scope>): <subject>`, with a type such as `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `build` or `ci`, a scope when evident, and an imperative subject of at most 50 characters without a trailing period, naming the outcome a reader cares about in plain words.
 
 ## 3. Write the description
 
-Use the repository's PR template when there is one; otherwise follow `mattpocock-skills:pr`. On top of either:
+Use the repository's PR template when there is one; otherwise this body, with no preamble, brief prose and the project's own vocabulary (its `GLOSSARY.md` when there is one):
+
+```markdown
+## Summary
+
+<the smallest view that makes the change clear>
+
+## Evidence
+
+- **Before:** <screenshot, output or failing test run>
+  **After:** <screenshot, output or passing test run>
+
+## Merge danger
+
+**Door:** <one-way or two-way>: <why>
+
+**Blast radius:** <one word>: <what could break>
+```
+
+- **Summary**: one or two views, each beside the sentence it supports: pseudocode for logic, a call tree for control flow, a component tree for UI structure, a shallow file tree for a refactor, a Mermaid diagram for interaction or data flow, or a `diff` of one of those trees when the point is what changed in a shape that already exists. Keep only the calls, files and boundaries the reader needs.
+- **Evidence**: before and after screenshots for a visual change when the environment can take them; otherwise the test or command output that failed before and passes now.
+- **Merge danger**: a two-way door is cheap to roll back; destructive or hard-to-reverse changes are one-way doors. The blast radius is what the change could break: consumers, layout, data, deploys.
+
+On top of either:
 
 - Quote the user's own words about what the work resolves or relates to, adding a plain explanation where needed rather than rewording them.
 - Write `Closes #123` only when the PR fully resolves the issue; otherwise `Related to #123`. Link only relationships that exist.
@@ -27,17 +50,19 @@ Use the repository's PR template when there is one; otherwise follow `mattpocock
 
 ## 4. Self-review
 
-Read every line of the diff and match every claim in the description against it. Clean it up as [review-and-commit](../review-and-commit/SKILL.md) reviews a commit, and run the project's tests, type checks and lint. The title and first paragraph must make sense to someone who has not read the code.
+Read every line of the diff and match every claim in the description against it. Remove secrets and `.env*` files, debug leftovers, generated or editor artifacts, unrelated formatting noise, and any behavior change the description doesn't explain. Run the project's tests, type checks and lint. The title and first paragraph must make sense to someone who has not read the code.
 
 ## 5. Create the pull request
 
-Push with `git push -u <head-remote> HEAD`, save the reviewed body to a file, and create the PR; `--head` is the branch, or `OWNER:BRANCH` when it lives on a fork, and `--draft` marks it a draft when the user wants early feedback:
+Push with `git push -u <head-remote> HEAD` and save the reviewed body to `.tmp/pr-body.md`. The base remote's host picks the CLI: `gh` for GitHub, `gt` for Forgejo (`gh auth status --hostname <host>` or `gt auth status` shows the login).
 
 ```bash
-node ~/.agents/skills/pr-host/scripts/pr.ts create --remote "$base_remote" --base "$base" \
-  --head "$head" --title "$title" --body-file "$body_file"
+gh pr create -R <owner>/<repo> --base <base> --head <head-owner>:<branch> \
+  --title "<title>" --body-file .tmp/pr-body.md [--draft] [--reviewer <user>] [--label <name>]
+gt pr create -R <host>/<owner>/<repo> --base <base> --head <head-owner>:<branch> \
+  --title "<title>" --body-file .tmp/pr-body.md [--draft] [--reviewer <user>] [--label <name>]
 ```
 
-Request the code owners or domain reviewers the repository names, and add labels only after confirming they exist.
+Without a CLI login, use `create_pull_request` on the host's MCP server (`github` or `forgejo`); with neither, ask the user to log in. Make it a draft when the user wants early feedback. Request the code owners or domain reviewers the repository names, and add labels only after confirming they exist. Delete `.tmp/pr-body.md` once the PR exists.
 
-Return the PR URL, base and head (repository and branch), and the checks run. CI, review feedback and conflicts belong to [babysit-pr](../babysit-pr/SKILL.md); hand off to it when the user asks or when the caller runs the full PR lifecycle.
+Return the PR URL, base and head (repository and branch), and the checks run. CI, review feedback and conflicts belong to [babysit-pr](../babysit-pr/SKILL.md), which only the user can start: suggest they run `/babysit-pr` next.

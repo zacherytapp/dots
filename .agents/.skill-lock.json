@@ -19,6 +19,15 @@
       "skillFolderHash": "c831870d50f898dceef150129045387faf2f4cbc",
       "installedAt": "2026-12-20T19:58:33.000Z",
       "updatedAt": "2026-12-20T19:58:33.000Z"
+    },
+    "api-design": {
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/addyosmani/agent-skills.git",
+      "skillPath": "skills/api-and-interface-design/SKILL.md",
+      "skillFolderHash": "f5d5abdf47ee8817f71a481eaaff9484bccdeda7",
+      "installedAt": "2026-12-20T20:18:27.000Z",
+      "updatedAt": "2026-12-20T20:18:27.000Z"
     }
   },
   "dismissed": {

@@ -23,7 +23,7 @@ ssh -o BatchMode=yes "$server" 'cd /path/on/server && pwd && git status -sb'
 
 ## 2. Write the summary
 
-Save it to a new file in the project's scratch directory, or the OS temporary directory if there is none. Include:
+Save it to a new file in the project's `.tmp/` when git ignores it there (`git check-ignore -q .tmp/x`), else in the OS temporary directory. Include:
 
 - The date and time, and a note to recheck branches, PRs, issues and files before acting on them.
 - The task, constraints, decisions, what is done, what is only proposed, and the next step.
@@ -34,6 +34,8 @@ Save it to a new file in the project's scratch directory, or the OS temporary di
 Otherwise, reference specs, plans, issues, commits and diffs by path or URL. Redact secrets and personal information.
 
 ## 3. Launch
+
+Only Claude Code, OpenCode and Pi are supported. In another harness, or when the command your harness needs isn't on the `PATH` where the agent will run (`command -v claude`, `opencode` plus `jq`, or `pi` plus `tmux`; over SSH for a server), stop: tell the user what is missing and give them the summary's path to start a session themselves.
 
 From the work's directory, set `brief` to the summary's absolute path and `name` to a short title such as `Fix login bug`, then run your harness's command. Add flags that skip permission or trust prompts only if the user asks.
 
@@ -64,7 +66,7 @@ Check with `claude logs <id>`; open with `claude attach <id>`.
 
 ### OpenCode
 
-Needs `jq`. Don't use `opencode run`: it blocks until the agent finishes.
+Don't use `opencode run`: it blocks until the agent finishes.
 
 ```bash
 id=$(opencode api session.create --data "$(jq -n --arg t "$name" --arg d "$PWD" \
@@ -77,7 +79,7 @@ Check with `opencode api session.message.list --param sessionID=<id>`; open with
 
 ### Pi
 
-Use a detached tmux session with a unique `slug` of letters, digits and hyphens, such as `pi-fix-login-bug`. If tmux isn't available, stop and ask the user what to do.
+Use a detached tmux session with a unique `slug` of letters, digits and hyphens, such as `pi-fix-login-bug`.
 
 ```bash
 tmux new-session -d -s "$slug" -c "$PWD" pi --name "$name" "@$brief" "Start the task in the handoff above now."

@@ -8,13 +8,13 @@ disable-model-invocation: true
 
 Break a plan, spec, PRD, or conversation into small, verifiable tasks with explicit acceptance criteria. Every task should be small enough to implement, test, and verify in a single focused session.
 
-Before starting, determine the target - this will either be a directory or issue tracking system.
+Before starting, pick the target: the issue tracker the project's instructions designate (GitHub, Forgejo, Jira, beads and so on), else files under `docs/tasks/<feature>/`. If the designated tracker can't be reached (no CLI login or MCP server), stop and ask; don't fall back to files.
 
 ## Process
 
 Before writing any code, operate in read-only mode - with the following steps:
 
-1. Gather context. This could be reviewing a given spec or reviewing conversation context. If it's a ticket or issue, fetch it and read it's full body, comments and context.
+1. Gather context. This could be reviewing a given spec or reviewing conversation context. If it's a ticket or issue, fetch it and read its full body, comments and context.
 2. (Optional) Explore codebase. Leverage a one or more subagents to explore the codebase to understand the current state of the code.
 3. Identify the Dependency Graph. Implementation order follows the dependency graph bottom-up: build foundations first.
 4. Slice Vertically. Instead of building all the database, then all the API, then all the UI — build one complete feature path at a time.
@@ -40,22 +40,25 @@ Before writing any code, operate in read-only mode - with the following steps:
 | **L**  | 5-8   | Multi-component feature               | Search with filtering and pagination |
 | **XL** | 8+    | **Too large — break it down further** | —                                    |
 
-If a task is L or larger, it should be broken into smaller tasks. An agent performs best on S and M tasks.
+Break any task of size L or larger into smaller ones. An agent performs best on S and M tasks.
 
 ## Output Files and Issue Tracker
 
-If no issue tracker (e.g. Github, Forgejo, Jira, beads, etc.), use output files. Regardless, there should be the following:
+Either target holds:
 
 - A plan. This includes design decisions, risks and open questions that don't map cleanly onto individual issues/tasks.
 - Task list. Record each task in the target system.
 
-If a spec or other item already exists, link it from the plan, but do not modify it.
+If a spec or other item already exists, link its latest version from the plan, but do not modify it.
 
 Never overwrite an incomplete plan. Check whether they already exist and still contain unchecked tasks. Ask the user if there's anything that's uncertain.
 
 ### Output Files (Default)
 
-Create the `docs/tasks/` directory if it does not exist. Create a numbered sub-directory for the plan and tasks. Save the implementation plan to `docs/tasks/[NAME]/plan.md` - tasks should be named and should follow up at `todo.md` file with all relevant tasks and checkpoints.
+Write two files in `docs/tasks/<feature>/`, creating the directories as needed, with `<feature>` matching the spec's `docs/specs/<feature>.md` when there is one:
+
+- `plan.md`: the plan template below. Its phases name tasks by number and title only.
+- `todo.md`: every task in the task template, in dependency order, with the checkpoints between them. It is the one checklist ticked off during implementation.
 
 ### Issue Tracker
 
@@ -74,8 +77,8 @@ When multiple agents or sessions are available:
 ## Red Flags
 
 - Starting implementation without a written task list
-- Overwriting a `tasks/plan.md` or `tasks/todo.md` that still has unchecked tasks for different work, without asking
-- Writing `tasks/todo.md` when the project has designated an external tracker (or scattering tasks across both)
+- Overwriting a `plan.md` or `todo.md` that still has unchecked tasks for different work, without asking
+- Writing `todo.md` when the project has designated an external tracker (or scattering tasks across both)
 - Tasks that say "implement the feature" without acceptance criteria
 - No verification steps in the plan
 - All tasks are XL-sized
@@ -88,7 +91,7 @@ When multiple agents or sessions are available:
 ```markdown
 # Implementation Plan: [Feature/Project Name]
 
-Source spec: [path to the spec this plan was generated from, e.g. SPEC.md or SPEC-<change>.md; omit if no spec]
+Source spec: [the spec and version this plan was generated from, e.g. docs/specs/<feature>.md V2, or its tracker item; omit if no spec]
 
 ## Overview
 
@@ -99,35 +102,11 @@ Source spec: [path to the spec this plan was generated from, e.g. SPEC.md or SPE
 - [Key decision 1 and rationale]
 - [Key decision 2 and rationale]
 
-## Task List
+## Phases
 
-### Phase 1: Foundation
-
-- [ ] Task 1: ...
-- [ ] Task 2: ...
-
-### Checkpoint: Foundation
-
-- [ ] Tests pass, builds clean
-
-### Phase 2: Core Features
-
-- [ ] Task 3: ...
-- [ ] Task 4: ...
-
-### Checkpoint: Core Features
-
-- [ ] End-to-end flow works
-
-### Phase 3: Polish
-
-- [ ] Task 5: ...
-- [ ] Task 6: ...
-
-### Checkpoint: Complete
-
-- [ ] All acceptance criteria met
-- [ ] Ready for review
+1. Foundation: Task 1 [title], Task 2 [title]; checkpoint: tests pass, builds clean
+2. Core features: Task 3 [title], Task 4 [title]; checkpoint: end-to-end flow works
+3. Polish: Task 5 [title], Task 6 [title]; checkpoint: all acceptance criteria met, ready for review
 
 ## Risks and Mitigations
 
@@ -167,7 +146,7 @@ Source spec: [path to the spec this plan was generated from, e.g. SPEC.md or SPE
 - `src/path/to/file.ts`
 - `tests/path/to/test.ts`
 
-**Estimated scope:** [Small: 1-2 files | Medium: 3-5 files | Large: 5+ files]
+**Estimated scope:** [XS: 1 file | S: 1-2 files | M: 3-5 files]
 ```
 
 </task-template>

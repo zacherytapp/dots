@@ -25,17 +25,7 @@ const skillNames = fs
   .sort();
 // Skills the machine installer adds from upstream (plugins or `npx skills`, see
 // installAgentSkills in .local/bin/config/src/steps/agents.ts) that local skills may name
-const upstream = [
-  "code-review",
-  "implement-spec",
-  "codebase-design",
-  "tdd",
-  "to-tickets",
-  "to-spec",
-  "implement",
-  "grilling",
-  "pr",
-];
+const upstream: string[] = [];
 const installed = new Set([...skillNames, ...upstream]);
 // Host skill links; absent when run from ~/.agents
 const hostSkills = path.resolve(root, "..", ".claude", "skills");
