@@ -22,7 +22,8 @@
 ^/\.claude/settings\.local\.json
 ^/\.claude/hooks/.*\.test\.ts
 ^/\.agents/hooks/.*\.test\.ts
-^/\.agents/skills/[^/]*/scripts/.*\.test\.ts
+# Codex needs directory links (link-skills.ts)
+^/\.agents/skills
 ^/\.claude/skills/[^/]*/scripts/test-.*
 # Repo-wide dev tooling; must not leak into $HOME as global defaults
 node_modules

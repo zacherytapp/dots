@@ -77,7 +77,7 @@ any linked skill, rule, hook or settings file isn't the repo's copy, and runs `h
 check every hook can run. `install.sh verify` repeats both checks.
 
 Dots carries the selected Matt Pocock skills in `.agents/skills` with matching Claude links.
-Stow installs them alongside the local alternatives. Leave the full Matt Pocock plugins disabled
+The stow step runs `src/link-skills.ts` to link whole directories into `~/.agents/skills` because Codex skips symlinked `SKILL.md` files. It saves previous Stow trees under `~/.dots-backup` and stops on conflicting installs. Leave the full Matt Pocock plugins disabled
 to avoid duplicate commands. Plannotator uses its Claude, OpenCode and pi integrations and
 `npx skills add -g` for shared skills. The installer skips names already present.
 
@@ -111,11 +111,12 @@ repo. `.stow-local-ignore` keeps repo-only files out of `$HOME`.
 ```
 cd ~/Projects/dots
 stow -n -v .                     # dry run
-stow .                           # link everything
+stow .                           # link dotfiles
+node .local/bin/config/src/link-skills.ts  # link whole skill directories for Codex
 stow --adopt . && git restore .  # replace conflicting files with the repo's versions
 stow --ignore='hypr' .           # skip parts that don't apply
 stow -R .                        # relink after adding or removing files
-stow -D .                        # remove all links
+stow -D .                        # remove Stow links
 ```
 
 If a machine's config is newer, run `stow --adopt .`, review the result with `git diff` and

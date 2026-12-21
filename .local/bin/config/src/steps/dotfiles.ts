@@ -58,6 +58,7 @@ export function stowDotfiles(ctx: Context): void {
     }
   }
   user.run("stow", ["."], { cwd: repoDir });
+  user.run(process.execPath, [join(repoDir, ".local/bin/config/src/link-skills.ts")]);
   note(`linked ${repoDir} into ${user.home}`);
   // per-clone git filter that keeps machine-local settings keys out of commits
   // (.gitattributes); a copied tree without .git (the Docker tests) has no clone to set up

@@ -103,17 +103,17 @@
   "model": "opus",
   "disableClaudeAiConnectors": true,
   "skillOverrides": {
-    "plannotator": "off",
-    "plannotator-compound": "off",
-    "plannotator-last": "off",
-    "plannotator-review": "off",
-    "plannotator-setup-goal": "off",
-    "plannotator-visual-explainer": "off",
+    "plannotator": "user-invocable-only",
+    "plannotator-compound": "user-invocable-only",
+    "plannotator-last": "user-invocable-only",
+    "plannotator-review": "user-invocable-only",
+    "plannotator-setup-goal": "user-invocable-only",
+    "plannotator-visual-explainer": "user-invocable-only",
     "implement": "user-invocable-only",
     "merge-pr": "user-invocable-only",
-    "review-code": "off",
+    "review-code": "user-invocable-only",
     "to-spec": "user-invocable-only",
-    "write-a-skill": "off",
+    "write-a-skill": "user-invocable-only",
     "anthropic-skills:brand-guidelines": "off",
     "anthropic-skills:built-in-browser": "off",
     "anthropic-skills:canvas-design": "off",
@@ -131,8 +131,8 @@
     "anthropic-skills:skill-creator": "off",
     "anthropic-skills:theme-factory": "off",
     "anthropic-skills:xlsx": "off",
-    "plannotator-annotate": "off",
-    "plannotator-inbox": "off"
+    "plannotator-annotate": "user-invocable-only",
+    "plannotator-inbox": "user-invocable-only"
   },
   "hooks": {
     "SessionStart": [

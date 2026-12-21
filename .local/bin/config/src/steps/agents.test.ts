@@ -74,7 +74,7 @@ test("antigravitySkillPlan links every live skill and drops dead links, not real
     skill(join(claude, "file-pr")); // the same skill through ~/.claude/skills: ~/.agents wins
     mkdirSync(join(agents, "to-spec")); // stow leftover without a SKILL.md
     skill(join(dest, "own-skill")); // made in Antigravity
-    symlinkSync(join(agents, "tdd"), join(dest, "tdd")); // already linked
+    symlinkSync("../../../.agents/skills/tdd", join(dest, "tdd")); // already linked
     symlinkSync(join(home, "gone"), join(dest, "old"));
     assert.deepEqual(antigravitySkillPlan(home), {
       link: [

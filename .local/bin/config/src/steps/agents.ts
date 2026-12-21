@@ -14,7 +14,7 @@
 // may rewrite it; claudeStatusline only adds statusLine to a file that lacks it.
 
 import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { note, warn } from "../lib/log.ts";
 import type { Context } from "../lib/context.ts";
 import { missingPnpmGlobals } from "./toolchains.ts";
@@ -434,7 +434,7 @@ export function antigravitySkillPlan(home: string): SkillLinkPlan {
   const plan: SkillLinkPlan = { link: [], remove: [] };
   for (const [name, target] of wanted) {
     const path = join(dest, name);
-    if (isLink(path) ? readlinkSync(path) !== target : !existsSync(path)) {
+    if (isLink(path) ? resolve(dest, readlinkSync(path)) !== target : !existsSync(path)) {
       plan.link.push({ name, target });
     }
   }
@@ -469,7 +469,7 @@ function linkAntigravitySkills(ctx: Context): void {
 export function installAgentSkills(ctx: Context): void {
   installClaudePlugins(ctx);
   npxSkills(ctx, PLANNOTATOR_REPO, PLANNOTATOR_SKILLS, ["claude-code", "codex", "pi", "opencode"]);
-  if (ctx.user.which("antigravity")) linkAntigravitySkills(ctx);
+  if (ctx.user.which("antigravity") || ctx.user.which("agy")) linkAntigravitySkills(ctx);
 }
 
 export interface LinkProblem {
@@ -511,6 +511,7 @@ export function agentLinkProblems(repoDir: string, home: string): LinkProblem[] 
   }
   for (const f of readdirSync(join(repoDir, ".agents", "skills"))) {
     if (existsSync(join(repoDir, ".agents", "skills", f, "SKILL.md"))) {
+      expect(`.agents/skills/${f}`);
       expect(`.agents/skills/${f}/SKILL.md`);
     }
   }
