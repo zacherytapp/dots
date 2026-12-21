@@ -5,8 +5,10 @@ burpsuite
 google-chrome
 hex-bin
 hyprwhspr
+orca-ide-bin
 slack-desktop
 spotify
+t3code-bin
 ttf-ms-fonts
 visual-studio-code-bin
 zoom

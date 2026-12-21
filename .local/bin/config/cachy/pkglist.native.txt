@@ -43,6 +43,7 @@ cachyos-wallpapers
 cachyos-zsh-config
 cantarell-fonts
 chwd
+claude-desktop
 cmake
 composer
 cpupower
@@ -207,6 +208,7 @@ realtime-privileges
 rebuild-detector
 reflector
 remmina
+rex
 ripgrep
 rsync
 ruby
