@@ -1,8 +1,5 @@
 // Neovim: plugins at the versions in lazy-lock.json, so the first real launch
 // starts with every plugin (and blink.cmp's prebuilt matcher) in place.
-// Mason tools and treesitter parsers install themselves on first use; their
-// runtimes (node, python3 + venv, go, cargo, a C compiler, curl, unzip, tar,
-// tree-sitter-cli) come from the distro package lists and the node step.
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -18,21 +15,13 @@ export function nvimVersion(ctx: Context, nvim = "nvim"): [number, number] | nul
   return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
-/**
- * lazy.nvim is installed and every installed plugin sits at its locked commit.
- * Locked plugins that are absent don't count: the lockfile also lists plugins
- * whose `cond`/`enabled` is false on this machine, which lazy never clones.
- */
-function pluginsMatchLock(ctx: Context, lockText: string): boolean {
+export function pluginsMatchLock(ctx: Context, lockText: string): boolean {
   const locked = JSON.parse(lockText) as Record<string, { commit?: string }>;
   const root = ctx.user.path(".local", "share", "nvim", "lazy");
-  if (!existsSync(join(root, "lazy.nvim"))) return false;
+  if (!locked["lazy.nvim"]) return false;
   const behind = Object.entries(locked).filter(([name, { commit }]) => {
-    // init.lua bootstraps lazy.nvim from its stable branch, and lazy doesn't
-    // move its own checkout during a restore, so it never matches the lock
-    if (name === "lazy.nvim") return false;
     const dir = join(root, name);
-    if (!existsSync(dir)) return false;
+    if (!existsSync(join(dir, ".git"))) return true;
     const head = ctx.user.capture("git", ["-C", dir, "rev-parse", "HEAD"]);
     return head.status !== 0 || head.stdout.trim() !== commit;
   });
@@ -54,19 +43,82 @@ export function syncNeovimPlugins(ctx: Context): void {
   const before = user.readFile(lock);
   // a re-run with every plugin already at its locked commit changes nothing
   // (lazy regenerates helptags and readmes on each restore, so don't call it)
-  if (before !== null && pluginsMatchLock(ctx, before))
-    return note("neovim plugins already match lazy-lock.json");
+  if (before === null) throw new Error(`Missing Neovim lockfile: ${lock}`);
+  restorePlugins(ctx, before, lock);
+  user.preserving(lock, () => runNeovim(ctx, "install"));
+}
+
+// Disable interactive install hooks before init.lua. A Lua error normally exits
+// headless Neovim successfully, so only completed checks may quit with 0.
+function runNeovim(ctx: Context, mode: "restore" | "install" | "verify"): void {
+  const commands =
+    mode === "restore"
+      ? ["+Lazy! restore", "+qa"]
+      : [`+lua require('util.provision')(${mode === "install"})`, "+cq!"];
+  const limit = { restore: "10m", install: "28m", verify: "1m" };
+  ctx.user.run(
+    "timeout",
+    [
+      "--kill-after=10s",
+      limit[mode],
+      "nvim",
+      "--headless",
+      "--cmd",
+      `let g:dots_provision='${mode}'`,
+      ...commands,
+    ],
+    { input: "" },
+  );
+}
+
+export function verifyNeovim(ctx: Context): boolean {
+  runNeovim(ctx, "verify");
+  return true;
+}
+
+function restorePlugins(ctx: Context, before: string, lock: string): void {
+  const { user } = ctx;
+  if (pluginsMatchLock(ctx, before)) return note("neovim plugins already match lazy-lock.json");
+
+  // Lazy restores other plugins but leaves its own stable bootstrap at HEAD.
+  // Start Neovim with the locked manager, even on a fresh install.
+  const lazy = user.path(".local/share/nvim/lazy/lazy.nvim");
+  const commit: unknown = JSON.parse(before)["lazy.nvim"]?.commit;
+  if (typeof commit !== "string" || !/^[a-f0-9]{40}$/.test(commit))
+    throw new Error("Missing or invalid lazy.nvim lock revision");
+  if (!existsSync(lazy))
+    user.run("git", [
+      "clone",
+      "--filter=blob:none",
+      "--no-checkout",
+      "https://github.com/folke/lazy.nvim.git",
+      lazy,
+    ]);
+  if (!existsSync(join(lazy, ".git"))) throw new Error("Expected a Git checkout at " + lazy);
+  const head = user.capture("git", ["-C", lazy, "rev-parse", "HEAD"]);
+  if (
+    head.status !== 0 ||
+    head.stdout.trim() !== commit ||
+    !existsSync(join(lazy, "lua/lazy/init.lua"))
+  ) {
+    if (!user.succeeds("git", ["-C", lazy, "cat-file", "-e", commit + "^{commit}"]))
+      user.run("git", ["-C", lazy, "fetch", "origin", commit]);
+    user.run("git", ["-C", lazy, "checkout", "--detach", commit]);
+    if (pluginsMatchLock(ctx, before)) return note("neovim plugins match lazy-lock.json");
+  }
 
   // `Lazy! restore` checks plugins out at the lockfile's commits. lazy rewrites
   // the lockfile after it runs, and it is the repo's tracked file, so put back
   // anything it changed.
   user.preserving(lock, () => {
     try {
-      user.run("nvim", ["--headless", "+Lazy! restore", "+qa"], { input: "" });
+      runNeovim(ctx, "restore");
     } finally {
       // headless nvim leaves its last message without a newline
       process.stdout.write("\n");
     }
   });
+  if (!pluginsMatchLock(ctx, before))
+    throw new Error("Neovim restore left missing or mismatched plugins (see above)");
   note("neovim plugins match lazy-lock.json");
 }

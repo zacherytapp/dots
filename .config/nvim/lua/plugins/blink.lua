@@ -140,7 +140,7 @@ return {
         },
       },
 
-      fuzzy = { implementation = "prefer_rust_with_warning" },
+      fuzzy = { implementation = vim.g.dots_provision == "verify" and "lua" or "prefer_rust_with_warning" },
       keymap = {
         preset = "default",
         ["<C-y>"] = { "show", "show_documentation", "hide_documentation" },

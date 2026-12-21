@@ -1,6 +1,7 @@
 -- Bootstrap lazy.nvim
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
 if not (vim.uv or vim.loop).fs_stat(lazypath) then
+  assert(not vim.g.dots_provision, "missing pinned lazy.nvim")
   local lazyrepo = "https://github.com/folke/lazy.nvim.git"
   local out = vim.fn.system({ "git", "clone", "--filter=blob:none", "--branch=stable", lazyrepo, lazypath })
   if vim.v.shell_error ~= 0 then
@@ -40,7 +41,10 @@ require("lazy").setup({
     { import = "plugins.lang" },
   },
   defaults = { version = false },
-  install = { colorscheme = { "gruvbox-material", "habamax" } },
+  install = {
+    missing = not vim.g.dots_provision or vim.g.dots_provision == "restore",
+    colorscheme = { "gruvbox-material", "habamax" },
+  },
   -- no background `git fetch` of every plugin; check with :Lazy check
   checker = { enabled = false },
   change_detection = { notify = false },

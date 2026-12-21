@@ -2,7 +2,7 @@ return {
   {
     "nvim-treesitter/nvim-treesitter",
     branch = "main",
-    build = ":TSUpdate",
+    build = not vim.g.dots_provision and ":TSUpdate" or nil,
     lazy = false,
     opts_extend = { "ensure_installed" },
     opts = {
@@ -49,7 +49,7 @@ return {
       local missing = vim.tbl_filter(function(lang)
         return not installed[lang]
       end, vim.tbl_keys(wanted))
-      if #missing > 0 then
+      if #missing > 0 and not vim.g.dots_provision then
         table.sort(missing)
         ts.install(missing)
       end

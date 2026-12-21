@@ -146,7 +146,7 @@ return {
     -- after the first file is on screen: setup and the registry refresh cost ~7ms
     event = "VeryLazy",
     cmd = { "Mason", "MasonInstall", "MasonUninstall", "MasonUninstallAll", "MasonUpdate", "MasonLog" },
-    build = ":MasonUpdate",
+    build = not vim.g.dots_provision and ":MasonUpdate" or nil,
     opts_extend = { "ensure_installed" },
     opts = {
       PATH = "skip", -- init.lua already prepends mason/bin
@@ -158,6 +158,9 @@ return {
     },
     config = function(_, opts)
       require("mason").setup(opts)
+      if vim.g.dots_provision then
+        return
+      end
       local registry = require("mason-registry")
       registry:on(
         "package:install:success",
