@@ -21,9 +21,13 @@ export interface GitState {
  * remotes, `# local.unpushed <n>`: the commits no remote has. Never takes git's index lock.
  */
 export const STATUS_SCRIPT = [
-  "git --no-optional-locks status --porcelain=v2 --branch || exit 1",
-  'if ! git rev-parse -q --verify "@{u}" >/dev/null 2>&1 && [ -n "$(git remote)" ] &&',
-  "  git symbolic-ref -q HEAD >/dev/null; then",
+  "report=$(git --no-optional-locks status --porcelain=v2 --branch) || exit 1",
+  'printf "%s\\n" "$report"',
+  // Match complete header prefixes so a file named "# branch.upstream ..." can't suppress fallback.
+  'case "\n$report\n" in',
+  '  *"\n# branch.upstream "*|*"\n# branch.head (detached)\n"*) exit 0 ;;',
+  "esac",
+  'if [ -n "$(git remote)" ]; then',
   '  printf "# local.unpushed %s\\n" "$(git rev-list --count HEAD --not --remotes 2>/dev/null)"',
   "fi",
 ].join("\n");

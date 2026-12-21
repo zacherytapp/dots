@@ -1,6 +1,38 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
-import { backoff, describe, parseBatch, parseStatus } from "./git.ts";
+import { backoff, BATCH_SCRIPT, describe, parseBatch, parseStatus } from "./git.ts";
+
+test("batch runs only status for tracked and detached checkouts, with fallback for local branches", () => {
+  const script = `
+    exec 3>&1
+    git() {
+      echo "$1" >&3
+      case "$1" in
+        --no-optional-locks) printf '%s\\n' "$headers" ;;
+        remote) echo origin ;;
+        rev-list) echo 4 ;;
+      esac
+    }
+    ${BATCH_SCRIPT}
+  `;
+  const read = (headers: string) =>
+    execFileSync("sh", ["-c", script, "sh", "."], {
+      encoding: "utf8",
+      env: { ...process.env, headers },
+    });
+  for (const headers of [
+    "# branch.head main\n# branch.upstream origin/main",
+    "# branch.head (detached)",
+  ]) {
+    assert.equal(read(headers), `@@@ 0\n--no-optional-locks\n${headers}\n`);
+  }
+  const local = "# branch.head dev\n? # branch.upstream fake";
+  assert.equal(
+    read(local),
+    `@@@ 0\n--no-optional-locks\n${local}\nremote\nrev-list\n# local.unpushed 4\n`,
+  );
+});
 
 test("reads ahead, behind and changes from porcelain v2", () => {
   const s = parseStatus(
