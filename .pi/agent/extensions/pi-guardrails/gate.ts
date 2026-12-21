@@ -25,7 +25,7 @@ export async function gate(
           tool_input: { file_path: input.path.replace(/^@/, "") },
           cwd: ctx.cwd,
         },
-        { ...DEFAULT_OPTIONS, scratchDir: ".tmp" },
+        DEFAULT_OPTIONS,
       );
       if (reason) return reason;
     }

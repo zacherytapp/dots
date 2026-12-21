@@ -55,7 +55,7 @@ describe("project root", () => {
   test("suggests a destination directory", () => {
     assert.match(
       check(join(app, "debug-webhook.sh")) ?? "",
-      /Suggested: .*\/tmp\/debug-webhook\.sh/,
+      /Suggested: .*\/\.tmp\/debug-webhook\.sh/,
     );
     assert.match(check(join(app, "deploy.sh")) ?? "", /Suggested: .*\/scripts\/deploy\.sh/);
     assert.match(check(join(app, "plan.md")) ?? "", /Suggested: .*\/docs\/plan\.md/);
@@ -87,18 +87,21 @@ describe("scope", () => {
 });
 
 describe("temp files", () => {
-  test("redirects system temp writes into the project's tmp/", () => {
-    assert.match(check(join(fakeTmp, "foo.sh")) ?? "", new RegExp(`${join(app, "tmp", "foo.sh")}`));
+  test("redirects system temp writes into the project's .tmp/", () => {
+    assert.match(
+      check(join(fakeTmp, "foo.sh")) ?? "",
+      new RegExp(`${join(app, ".tmp", "foo.sh")}`),
+    );
   });
 
   test("allows system temp writes from the dotfiles repo", () => {
     assert.equal(check(join(fakeTmp, "foo.sh"), dots), null);
   });
 
-  test("allows tmp/ writes and git-ignores tmp/ locally", () => {
-    assert.equal(check(join(app, "tmp", "out.log")), null);
-    assert.match(readFileSync(join(app, ".git", "info", "exclude"), "utf8"), /^\/tmp\/$/m);
-    execFileSync("git", ["-C", app, "check-ignore", "-q", "tmp/out.log"]); // throws if not ignored
+  test("allows .tmp/ writes and git-ignores .tmp/ locally", () => {
+    assert.equal(check(join(app, ".tmp", "out.log")), null);
+    assert.match(readFileSync(join(app, ".git", "info", "exclude"), "utf8"), /^\/\.tmp\/$/m);
+    execFileSync("git", ["-C", app, "check-ignore", "-q", ".tmp/out.log"]); // throws if not ignored
   });
 });
 
@@ -206,16 +209,16 @@ describe("git lookups without spawning", () => {
     assert.match(check(join(wt, "notes.md"), wt) ?? "", new RegExp(`project root \\(${wt}\\)`));
   });
 
-  test("a worktree's tmp/ is ignored through the common info/exclude", () => {
-    assert.equal(check(join(wt, "tmp", "out.log"), wt), null);
-    assert.match(readFileSync(join(main, ".git", "info", "exclude"), "utf8"), /^\/tmp\/$/m);
-    execFileSync("git", ["-C", wt, "check-ignore", "-q", "tmp/out.log"]); // throws if not ignored
+  test("a worktree's .tmp/ is ignored through the common info/exclude", () => {
+    assert.equal(check(join(wt, ".tmp", "out.log"), wt), null);
+    assert.match(readFileSync(join(main, ".git", "info", "exclude"), "utf8"), /^\/\.tmp\/$/m);
+    execFileSync("git", ["-C", wt, "check-ignore", "-q", ".tmp/out.log"]); // throws if not ignored
   });
 
   test("does not append the exclude rule twice", () => {
-    assert.equal(check(join(app, "tmp", "a.log")), null);
-    assert.equal(check(join(app, "tmp", "b.log")), null);
+    assert.equal(check(join(app, ".tmp", "a.log")), null);
+    assert.equal(check(join(app, ".tmp", "b.log")), null);
     const exclude = readFileSync(join(app, ".git", "info", "exclude"), "utf8");
-    assert.equal(exclude.match(/^\/tmp\/$/gm)?.length, 1);
+    assert.equal(exclude.match(/^\/\.tmp\/$/gm)?.length, 1);
   });
 });

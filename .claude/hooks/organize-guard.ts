@@ -6,14 +6,14 @@
  * dotfiles repo. For a Write that would *create* a new file:
  *
  *  - directly in a project root, with a doc/script/scratch-looking name, the
- *    write is denied and Claude is told to use docs/, scripts/, or tmp/;
+ *    write is denied and Claude is told to use docs/, scripts/, or .tmp/;
  *  - in /tmp or /var/tmp while the session runs inside a project, the write
- *    is denied and Claude is told to use <project>/tmp/ instead. The harness's
+ *    is denied and Claude is told to use <project>/.tmp/ instead. The harness's
  *    session scratchpad (/tmp/claude-<uid>/.../scratchpad/, $CLAUDE_SCRATCHPAD)
  *    is exempt.
  *
- * Overwriting existing files is never blocked. Writes into <project>/tmp/
- * make sure tmp/ is git-ignored locally (.git/info/exclude, never .gitignore).
+ * Overwriting existing files is never blocked. Writes into <project>/.tmp/
+ * make sure .tmp/ is git-ignored locally (.git/info/exclude, never .gitignore).
  *
  * Per-project overrides: <project>/.claude/organize.allow holds glob patterns
  * (one per line, '#' comments) for root files that are allowed; a line of '*'
@@ -43,10 +43,11 @@ export interface GuardOptions {
   systemTmp: string[];
   /** Extra session scratchpads (besides <tmp>/claude-<uid>/.../scratchpad) that are fine. */
   scratchpads?: string[];
-  scratchDir?: "tmp" | ".tmp";
 }
 
 const HOME = homedir();
+/** Git-ignored scratch directory at each project root. */
+const SCRATCH = ".tmp";
 export const DEFAULT_OPTIONS: GuardOptions = {
   bases: [join(HOME, "projects"), join(HOME, "Projects")],
   excluded: [join(HOME, "projects", "dots"), join(HOME, "Projects", "dots")],
@@ -305,10 +306,10 @@ function globMatch(name: string, pattern: string): boolean {
   return new RegExp(`^${body}$`).test(name);
 }
 
-function suggestDir(name: string): "docs" | "scripts" | "tmp" {
+function suggestDir(name: string): "docs" | "scripts" | typeof SCRATCH {
   const lower = name.toLowerCase();
   const ext = extname(lower);
-  if (TMP_EXT.has(ext) || SCRATCH_HINTS.some((hint) => lower.includes(hint))) return "tmp";
+  if (TMP_EXT.has(ext) || SCRATCH_HINTS.some((hint) => lower.includes(hint))) return SCRATCH;
   if (SCRIPT_EXT.has(ext)) return "scripts";
   return "docs";
 }
@@ -319,7 +320,9 @@ function needsGuard(name: string): boolean {
   return DOC_EXT.has(ext) || SCRIPT_EXT.has(ext) || TMP_EXT.has(ext);
 }
 
-const TMP_IGNORE_LINES = new Set(["tmp", "tmp/", "/tmp", "/tmp/", "tmp/*", "/tmp/*", "/tmp/**"]);
+const TMP_IGNORE_LINES = new Set(
+  ["", "/", "/*", "/**"].flatMap((end) => [`${SCRATCH}${end}`, `/${SCRATCH}${end}`]),
+);
 
 function readLines(file: string): string[] {
   try {
@@ -331,26 +334,26 @@ function readLines(file: string): string[] {
   }
 }
 
-/** Add /tmp/ to the repo's info/exclude unless tmp/ is already ignored. */
-export function ensureTmpIgnored(root: string, scratchDir: "tmp" | ".tmp" = "tmp"): void {
+/** Add /.tmp/ to the repo's info/exclude unless .tmp/ is already ignored. */
+export function ensureTmpIgnored(root: string): void {
   const top = gitToplevel(root);
   if (!top) return; // not a git repo
   const gitDir = commonGitDir(top);
   if (!gitDir) return;
   const exclude = join(gitDir, "info", "exclude");
-  // Cheap path: a plain tmp/ rule at the top level that no .gitignore negation could undo.
-  if (top === root && scratchDir === "tmp") {
+  // Cheap path: a plain .tmp/ rule at the top level that no .gitignore negation could undo.
+  if (top === root) {
     const gitignore = readLines(join(root, ".gitignore"));
     const ruled = [...readLines(exclude), ...gitignore].some((l) => TMP_IGNORE_LINES.has(l));
     if (ruled && !gitignore.some((l) => l.startsWith("!") && l.includes("tmp"))) return;
   }
   // check-ignore: 0 = ignored, 1 = not ignored, 128 = not a git repo
-  if (git(root, "check-ignore", "-q", `${scratchDir}/x`).status !== 1) return;
+  if (git(root, "check-ignore", "-q", `${SCRATCH}/x`).status !== 1) return;
   try {
     mkdirSync(dirname(exclude), { recursive: true });
     const existing = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
     const lead = existing === "" || existing.endsWith("\n") ? "" : "\n";
-    appendFileSync(exclude, `${lead}# added by claude organize-guard\n/${scratchDir}/\n`);
+    appendFileSync(exclude, `${lead}# added by claude organize-guard\n/${SCRATCH}/\n`);
   } catch {
     // best effort
   }
@@ -367,21 +370,20 @@ export function denialReason(
 
   const cwd = typeof event.cwd === "string" && event.cwd !== "" ? event.cwd : process.cwd();
   const target = canonicalPath(input.file_path, cwd);
-  const scratch = opts.scratchDir ?? "tmp";
   if (existsSync(target)) return null; // overwriting an existing file is always fine
 
   // The harness tells Claude to use its session scratchpad, so that is never redirected.
   if (opts.scratchpads?.some((s) => isWithin(target, canonicalPath(s)))) return null;
   if (opts.systemTmp.some((t) => SCRATCHPAD.test(relative(canonicalPath(t), target)))) return null;
 
-  // 1. Temp files go in the project's tmp/, not the system temp dir.
+  // 1. Temp files go in the project's .tmp/, not the system temp dir.
   if (opts.systemTmp.some((t) => isWithin(target, canonicalPath(t)))) {
     const root = projectRoot(canonicalPath(cwd), opts);
     if (!root || projectPatterns(root).includes("*")) return null;
-    ensureTmpIgnored(root, scratch);
+    ensureTmpIgnored(root);
     return (
       `Temporary files for this project belong inside the repo, not ${dirname(target)}. ` +
-      `Write it to ${join(root, scratch, basename(target))} instead (${scratch}/ is git-ignored).`
+      `Write it to ${join(root, SCRATCH, basename(target))} instead (${SCRATCH}/ is git-ignored).`
     );
   }
 
@@ -389,8 +391,8 @@ export function denialReason(
   const root = projectRoot(target, opts);
   if (!root) return null;
   const parts = relative(root, target).split(sep);
-  if (parts[0] === scratch && parts.length > 1) {
-    ensureTmpIgnored(root, scratch);
+  if (parts[0] === SCRATCH && parts.length > 1) {
+    ensureTmpIgnored(root);
     return null;
   }
   if (parts.length !== 1) return null; // only the project root is policed
@@ -402,13 +404,12 @@ export function denialReason(
   if ([...ROOT_ALLOW, ...patterns].some((pattern) => globMatch(lower, pattern))) return null;
   if (!needsGuard(name)) return null;
 
-  const suggested = suggestDir(name);
   return [
     `Don't create loose files in the project root (${root}). Put '${name}' in one of:`,
     "  - docs/    notes, plans, reports, write-ups",
     "  - scripts/ reusable helper or maintenance scripts",
-    `  - ${scratch}/     scratch, debug, one-off tests, logs, output (git-ignored)`,
-    `Suggested: ${join(root, suggested === "tmp" ? scratch : suggested, name)}`,
+    `  - ${SCRATCH}/    scratch, debug, one-off tests, logs, output (git-ignored)`,
+    `Suggested: ${join(root, suggestDir(name), name)}`,
     "If this file genuinely belongs at the root (e.g. a project entrypoint), ask the user " +
       `to add a matching pattern to ${join(root, ".claude", "organize.allow")}.`,
   ].join("\n");
