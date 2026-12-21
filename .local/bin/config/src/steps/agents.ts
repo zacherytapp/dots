@@ -17,6 +17,7 @@ import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from "
 import { join } from "node:path";
 import { note, warn } from "../lib/log.ts";
 import type { Context } from "../lib/context.ts";
+import { missingPnpmGlobals } from "./toolchains.ts";
 
 const STATUSLINE_REPO = "https://github.com/daniel3303/ClaudeCodeStatusLine";
 export const STATUSLINE_TAG = "v1.4.4";
@@ -167,11 +168,39 @@ function installPiPackages(ctx: Context): void {
   }
 }
 
-/** opencode (opencode.nvim) when the distro doesn't package it: the opencode-ai pnpm global. */
+/** v2 prints "opencode v2.6.6", v1 just "1.19.6". The stowed opencode.jsonc needs v2. */
+export function isOpencodeV2(versionOutput: string): boolean {
+  const major = /(\d+)\.\d+\.\d+/.exec(versionOutput)?.[1];
+  return Number(major ?? 0) >= 2;
+}
+
+/**
+ * opencode v2 (opencode.nvim) as a pnpm global, where the plan doesn't take the
+ * distro's package. v1 was the opencode-ai package, and pnpm refuses to add v2
+ * while that one owns the `opencode` command.
+ */
 function installOpencode(ctx: Context): void {
   const { user } = ctx;
-  if (user.which("opencode")) return note(`opencode already installed: ${user.which("opencode")}`);
-  user.run("pnpm", ["add", "-g", "--allow-build=opencode-ai", "opencode-ai"]);
+  const isV2 = (bin: string) => isOpencodeV2(user.capture(bin, ["--version"]).stdout);
+
+  const current = user.which("opencode");
+  if (current && isV2(current)) {
+    note(`opencode already installed: ${current}`);
+  } else {
+    if (missingPnpmGlobals(ctx, ["opencode-ai"]).length === 0) {
+      note("replacing opencode v1 (opencode-ai) with v2");
+      user.run("pnpm", ["remove", "-g", "opencode-ai"]);
+    }
+    user.run("pnpm", ["add", "-g", "--allow-build=@opencode/cli", "@opencode/cli"]);
+  }
+
+  // v1's own installer used ~/.opencode/bin, which .zshrc puts first on PATH
+  const candidates = [user.which("opencode"), user.path(".opencode", "bin", "opencode")];
+  for (const bin of candidates) {
+    if (bin && existsSync(bin) && !isV2(bin)) {
+      warn(`${bin} is opencode v1 and hides v2: remove it, or update it with its own installer`);
+    }
+  }
 }
 
 /** codex (OpenAI's CLI) as a pnpm global. */

@@ -48,7 +48,20 @@ export function pnpmPackageName(spec: string): string {
   return at > 0 ? spec.slice(0, at) : spec;
 }
 
-const NEEDS_BUILD = new Set(["tree-sitter-cli", "opencode-ai"]);
+const NEEDS_BUILD = new Set(["tree-sitter-cli"]);
+
+/**
+ * The specs with no pnpm global yet. pnpm 11+ keeps each global in its own
+ * dir, so this asks pnpm, not `pnpm root -g`.
+ */
+export function missingPnpmGlobals(ctx: Context, specs: readonly string[]): string[] {
+  const listing = ctx.user.capture("pnpm", ["ls", "-g", "--depth=0", "--parseable"]);
+  if (listing.status !== 0) throw new Error(`pnpm ls -g failed: ${listing.stderr.trim()}`);
+  const lines = listing.stdout.split("\n");
+  return specs.filter(
+    (spec) => !lines.some((l) => l.endsWith(`/node_modules/${pnpmPackageName(spec)}`)),
+  );
+}
 
 /**
  * nvm in ~/.config/nvm (where .zshrc looks) with ~/.nvm linked to it, the
@@ -96,15 +109,8 @@ export function installNode(ctx: Context, extraGlobals: readonly string[] = []):
     }
   }
 
-  // only the missing globals, so a re-run doesn't upgrade or relink the rest.
-  // pnpm 11+ keeps each global in its own dir, so ask pnpm, not `pnpm root -g`
-  const listing = user.capture("pnpm", ["ls", "-g", "--depth=0", "--parseable"]);
-  if (listing.status !== 0) throw new Error(`pnpm ls -g failed: ${listing.stderr.trim()}`);
-  const lines = listing.stdout.split("\n");
-  const wanted = [...PNPM_GLOBALS, ...extraGlobals];
-  const missing = wanted.filter(
-    (spec) => !lines.some((l) => l.endsWith(`/node_modules/${pnpmPackageName(spec)}`)),
-  );
+  // only the missing globals, so a re-run doesn't upgrade or relink the rest
+  const missing = missingPnpmGlobals(ctx, [...PNPM_GLOBALS, ...extraGlobals]);
   if (missing.length === 0) return note("pnpm globals already installed");
   // pnpm skips dependency build scripts unless allowed; tree-sitter-cli's
   // postinstall is what downloads the binary

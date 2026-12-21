@@ -41,7 +41,7 @@ Every distro gets, on top of its own packages:
   commits. Fedora and Ubuntu build Neovim from source (`NVIM_REF`, `NVIM_REBUILD=1`).
 - **Salesforce.** JDK 17+, PMD 7 in `/opt/pmd`, the Apex, Visualforce and Aura language servers,
   and `sf code-analyzer`.
-- **AI agents.** Claude Code, herdr, Plannotator, pi, opencode and Codex, with Matt Pocock's and Plannotator's skills.
+- **AI agents.** Claude Code, herdr, Plannotator, pi, OpenCode v2 and Codex, with Matt Pocock's and Plannotator's skills.
 - **Dictation.** Hex push-to-talk (`hex-bin`, its `hex.service` enabled), with hyprwhspr and local faster-whisper kept set up as the fallback.
 - **Security.** ufw, fail2ban, sshd hardening on Arch, and gpg, pass and ssh keys when none exist.
 

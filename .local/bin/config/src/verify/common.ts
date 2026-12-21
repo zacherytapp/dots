@@ -14,6 +14,7 @@ import {
   STATUSLINE_CMD,
   agentLinkProblems,
   hookDoctorReport,
+  isOpencodeV2,
   missingClaudeMcpServers,
 } from "../steps/agents.ts";
 import { PNPM_GLOBALS, pnpmPackageName } from "../steps/toolchains.ts";
@@ -155,6 +156,7 @@ function statuslineRenders(ctx: Context): boolean {
 export function verifyAgents(ctx: Context, v: Verifier): void {
   v.section("agent harnesses");
   v.commands("claude", "herdr", "plannotator", "pi", "opencode", "codex");
+  v.check("opencode is v2", () => isOpencodeV2(ctx.user.capture("opencode", ["--version"]).stdout));
   v.runs("claude runs", "claude", ["--version"]);
   v.runs("plannotator runs", "plannotator", ["--version"]);
   v.runs("pi runs", "pi", ["--version"]);

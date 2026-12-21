@@ -9,10 +9,17 @@ import {
   antigravitySkillsDir,
   browserMcpServers,
   claudeMcpServers,
+  isOpencodeV2,
   mergedAntigravityMcpConfig,
   missingClaudeMcpServers,
   missingSkills,
 } from "./agents.ts";
+
+test("isOpencodeV2 reads both version formats", () => {
+  assert.equal(isOpencodeV2("opencode v2.6.6\n"), true);
+  assert.equal(isOpencodeV2("1.19.6\n"), false);
+  assert.equal(isOpencodeV2(""), false);
+});
 
 test("missingClaudeMcpServers lists the servers ~/.claude.json lacks", () => {
   const all = Object.keys(claudeMcpServers("/h"));
