@@ -33,6 +33,11 @@
         "type": "local",
         "command": ["{env:HOME}/.local/bin/forgejo-mcp-claude"]
       },
+      // The same server as agent_reviewer, for reviews, approvals and change requests.
+      "forgejo-reviewer": {
+        "type": "local",
+        "command": ["{env:HOME}/.local/bin/forgejo-mcp-reviewer"]
+      },
       // Auth headers for this come from plugins/mcp-headers-helper.js.
       "github": {
         "type": "remote",

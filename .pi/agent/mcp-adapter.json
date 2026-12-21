@@ -23,6 +23,9 @@
     "forgejo": {
       "command": "~/.local/bin/forgejo-mcp-claude"
     },
+    "forgejo-reviewer": {
+      "command": "~/.local/bin/forgejo-mcp-reviewer"
+    },
     "github": {
       "url": "https://api.githubcopilot.com/mcp/",
       "disabled": true,

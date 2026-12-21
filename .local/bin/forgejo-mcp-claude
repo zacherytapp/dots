@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 # Launches forgejo-mcp with its token and host from `with-secrets forgejo`, so
 # neither lands in ~/.claude.json, the shell environment, or this repo.
+#
+# The name it runs under picks the account: `forgejo-mcp-claude` is you
+# (`with-secrets forgejo`), `forgejo-mcp-reviewer`, a symlink to this file, is
+# the review agent (`with-secrets forgejo-agent`).
 set -euo pipefail
 
 prog=${0##*/}
 
+case $prog in
+  forgejo-mcp-reviewer) secrets=forgejo-agent ;;
+  *) secrets=forgejo ;;
+esac
+
 # Re-exec under with-secrets to get token and host.
 if [[ -z ${_FORGEJO_MCP_CLAUDE_INNER:-} ]]; then
   export _FORGEJO_MCP_CLAUDE_INNER=1
-  exec "$HOME/.local/bin/with-secrets" forgejo -- "$0" "$@"
+  exec "$HOME/.local/bin/with-secrets" "$secrets" -- "$0" "$@"
 fi
 
 [[ -n ${FORGEJO_ACCESS_TOKEN:-} ]] || { echo "$prog: FORGEJO_ACCESS_TOKEN is empty" >&2; exit 1; }

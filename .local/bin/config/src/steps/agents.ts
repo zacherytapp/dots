@@ -299,6 +299,8 @@ export function claudeMcpServers(home: string): Record<string, object> {
   return {
     browse: { type: "stdio", command: bin("browse"), args: ["mcp"] },
     forgejo: { type: "stdio", command: bin("forgejo-mcp-claude") },
+    // the same server as agent_reviewer, for reviews
+    "forgejo-reviewer": { type: "stdio", command: bin("forgejo-mcp-reviewer") },
     github: {
       type: "http",
       url: "https://api.githubcopilot.com/mcp/",
