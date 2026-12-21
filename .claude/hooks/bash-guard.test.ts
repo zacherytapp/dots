@@ -193,6 +193,7 @@ describe("denies", () => {
     ["cat ~/.ssh/id_ed25519", "ssh private key"],
     ["cat ~/.aws/credentials", "aws credentials"],
     ["jq . ~/.claude/.credentials.json", "claude credentials"],
+    ["jq . ~/.claude-beloit/.credentials.json", "second claude account credentials"],
     ["cp ~/age-key.txt /tmp/k", "age key"],
     ["gpg --export-secret-keys | cat ~/gpg-secret.asc", "gpg secret"],
     ["cat .env", ".env"],

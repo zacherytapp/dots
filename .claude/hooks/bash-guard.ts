@@ -553,7 +553,12 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
     users: ["age", "rage", "sops"],
   },
   { re: /\.aws\/credentials\b/, label: "AWS credentials", users: ["aws"] },
-  { re: /\.claude\/\.credentials\.json\b/, label: "Claude Code credentials", users: [] },
+  {
+    // ~/.claude, and ~/.claude-<account> for a second subscription
+    re: /\.claude(?:-[\w-]+)?\/\.credentials\.json\b/,
+    label: "Claude Code credentials",
+    users: [],
+  },
   { re: /\.git-credentials\b/, label: "stored git credentials", users: ["git"] },
   { re: /(?:~|\$HOME|\$\{HOME\}|\/home\/[^/\s]+)\/\.netrc\b/, label: "a .netrc file", users: [] },
   { re: /\.config\/gh\/hosts\.yml\b/, label: "GitHub CLI tokens", users: ["gh"] },

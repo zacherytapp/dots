@@ -32,6 +32,7 @@ export FZF_DEFAULT_OPTS="$FZF_DEFAULT_OPTS \
   --color=header:#7daea3,border:#5a524c,gutter:-1"
 
 source ~/.config/zsh/worktrees.zsh
+[[ -r ~/.config/zsh/claude-accounts.zsh ]] && source ~/.config/zsh/claude-accounts.zsh
 
 # juliaup completions; its PATH is in ~/.zshenv (juliaup's modifypath is off so it
 # never rewrites these files with absolute paths)
