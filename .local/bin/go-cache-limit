@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Clears the Go build cache when it is over GO_CACHE_LIMIT_GB (default 20).
-# Run every two hours by go-cache-limit.timer. Waits for Go to be idle, and skips the run if it never is.
+# Clears the Go build cache when it is over GO_CACHE_LIMIT_GB (default 10).
+# Run hourly by go-cache-limit.timer. Waits for Go to be idle, and skips the run if it never is.
 set -euo pipefail
 
 go=/usr/local/go/bin/go
-limit_gb=${GO_CACHE_LIMIT_GB:-20}
+limit_gb=${GO_CACHE_LIMIT_GB:-10}
 wait_min=${GO_CACHE_WAIT_MIN:-120}
 cache=$("$go" env GOCACHE)
 
