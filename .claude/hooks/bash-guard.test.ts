@@ -228,6 +228,7 @@ describe("asks", () => {
     "git push origin --delete v1.2.0",
     "git push origin --delete refs/tags/nightly",
     'git push origin --delete "$B"',
+    "B=main; git push origin --delete $B",
     "git push --delete old",
     "git push --force origin --delete old",
     "git push -fd origin old",
@@ -257,6 +258,7 @@ describe("allows deleting ordinary remote branches and git clean dry runs", () =
     "git push origin --delete --force-with-lease=old:1e0ed2c4 old",
     "git -C /some/repo push origin --delete refs/heads/old",
     "git clean -fdXn",
+    'B=fix/a H=1e0ed2c4\ngit push origin --delete --force-with-lease=$B:$H "$B"',
     "git clean -fd --dry-run",
   ])
     test(command, () => assert.equal(decide(command), "allow"));
@@ -375,7 +377,7 @@ describe("git commands with nothing to lose", () => {
     for (const c of [
       'git checkout -- "$f"',
       "git stash pop && git checkout -- .",
-      "(cd elsewhere) && git reset --hard",
+      "cd elsewhere || cd other; git reset --hard",
       "git -C /no/such/dir reset --hard",
     ])
       assert.equal(decide(c, repo), "ask", c);
@@ -414,21 +416,76 @@ describe("discarding work in a disposable checkout", () => {
       assert.equal(inTree(c, main), "allow", c);
   });
 
+  test("resolves $PWD, loop names and subshells", () => {
+    for (const c of [
+      "V=$PWD/.tmp/v1; cd $V/trees/a && git checkout -q -- apps",
+      "V=$PWD/.tmp; for t in a b; do git -C $V/graph-$t clean -fdq apps; done",
+      "for t in a b; do (cd $PWD/.tmp/$t && git checkout -- src); done",
+      "cd .tmp; for t in graph-a graph-b; do git -C $t checkout -q -f d22790ba9; done",
+      'mut(){ f=$1; make test; git checkout -q -- "$f"; }\nrun(){ (cd apps/$1; make); }\nmut x.ts',
+      "R=$PWD\ngo(){ local d=$1; ( cd $d; make ); }\ncd $R/apps\ngit checkout -q -- .",
+      "R=$PWD; node -e 'const R=process.argv[1]' $R; cd $R/apps; git checkout .",
+    ])
+      assert.equal(inTree(c), "allow", c);
+    for (const c of [
+      `cd ${tree}\n(cd apps && make)\ngit checkout -- $F`,
+      `cd ${tree}; B=../issue-1; git -C $B reset -q --hard d39ddb44; (cd $B && make)`,
+      `cd ${tree} && git checkout . ; cd -`,
+    ])
+      assert.equal(inTree(c, main), "allow", c);
+  });
+
   test("asks when it is, or may be, another checkout", () => {
     for (const c of [
       `cd ${main} && git reset --hard`,
       `git -C ${main} checkout -- src`,
       "cd ../.. && git checkout -- $F",
-      'cd "$R" && git checkout -- .',
-      "cd $(git rev-parse --show-toplevel) && git reset --hard",
-      `W=${tree}; W=${main}; cd $W && git reset --hard`,
-      `W=${tree}; for W in a b; do cd $W && git reset --hard; done`,
+      `W=${main}; cd $W && git reset --hard`,
       `GIT_DIR=${main}/.git git reset --hard`,
       `git --git-dir=${main}/.git reset --hard`,
+      `undo(){ git checkout .; }; cd ${main}; undo; cd ${tree}`,
+      `go(){ cd ${main}; }; go; git reset --hard`,
+      `for t in a b; do git checkout .; cd ${main}; done`,
+      `test -d x && cd ${main}; git checkout .`,
     ])
       assert.equal(inTree(c), "ask", c);
-    assert.equal(inTree(`(cd ${tree}) && git reset --hard`, main), "ask");
-    assert.equal(inTree(`cd ${tree}; cd -; git checkout -- $F`, main), "ask");
+    for (const c of [
+      `(cd ${tree}) && git reset --hard`,
+      `cd ${tree}; cd -; git checkout -- $F`,
+      `test -d x && cd ${tree}; git checkout .`,
+      `test -d x && cd ${tree}; (git checkout .)`,
+      `if true; then cd ${tree}; fi; git checkout .`,
+      `cd ${tree} | cat; git checkout .`,
+    ])
+      assert.equal(inTree(c, main), "ask", c);
+  });
+
+  test("denies an unreadable directory, asking for the full path", () => {
+    for (const c of [
+      'cd "$R" && git checkout -- .',
+      "R=$(cat root); git -C $R/m1 checkout -q -- .",
+      "cd $(cat dir) && git reset --hard",
+      `W=${tree}; W=${main}; cd $W && git reset --hard`,
+      `W=${tree}; for W in a /b; do cd $W && git reset --hard; done`,
+      "for t in a ../..; do git -C x/$t reset --hard; done",
+      "cd $X/../.. && git reset --hard",
+    ]) {
+      assert.equal(inTree(c), "deny", c);
+      assert.match(evaluateCommand(c, tree)?.reason ?? "", /full path written out/, c);
+    }
+    assert.equal(inTree('cd "$R" && git status && make'), "allow");
+  });
+
+  test("words that are also Object.prototype members don't crash the guard", () => {
+    // The hook fails open, so a crash would skip every check.
+    for (const word of ["constructor", "toString", "__proto__"])
+      assert.equal(inTree(`${word} x\n${word}=/tmp; cd $${word}; git push --force`), "ask", word);
+  });
+
+  test("other checks still see every directory and nested command", () => {
+    assert.equal(decide("echo `true; rm -rf ~`"), "deny");
+    assert.equal(decide("cd /tmp/x && rm -rf ."), "deny");
+    assert.equal(decide("cd /tmp/x/$t && rm -rf *"), "allow");
   });
 
   test("keeps every other check", () => {
@@ -462,7 +519,13 @@ describe("discarding work in a disposable checkout", () => {
         assert.equal(check(dir), true, dir);
       for (const dir of ["", ".tmp", ".tmp/plain", ".tmp/missing", ".worktrees", ".tmp/link"])
         assert.equal(check(dir), false, dir || "main checkout");
+      assert.equal(check(".tmp/link/missing"), false);
       assert.equal(isDisposable("/no/such/repo"), false);
+      const inRepo = (command: string, dir: string) =>
+        evaluateCommand(command, join(root, dir))?.decision ?? "allow";
+      const top = 'cd "$(git rev-parse --show-toplevel)" && git checkout -- $F';
+      assert.equal(inRepo(top, ".tmp/clone/src"), "allow");
+      assert.equal(inRepo(top, ".tmp/plain"), "ask");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -566,7 +629,11 @@ describe("evaluate", () => {
     assert.equal(evaluate({ tool_name: "Write", tool_input: { command: "rm -rf /" } }), null);
     assert.equal(evaluate({ tool_name: "Bash", tool_input: {} }), null);
     assert.equal(
-      evaluate({ tool_name: "Bash", tool_input: { command: "rm -rf /" }, cwd: project })?.decision,
+      evaluate({
+        tool_name: "Bash",
+        tool_input: { command: "rm -rf /" },
+        cwd: project,
+      })?.decision,
       "deny",
     );
   });
@@ -612,7 +679,12 @@ describe("evaluate", () => {
   test("skips only routine cleanup and chmod prompts in T3 Full Access", () => {
     const check = (command: string, thread = "t3", mode = "bypassPermissions") =>
       evaluate(
-        { tool_name: "Bash", tool_input: { command }, cwd: project, permission_mode: mode },
+        {
+          tool_name: "Bash",
+          tool_input: { command },
+          cwd: project,
+          permission_mode: mode,
+        },
         thread,
       );
     assert.equal(check("rm file; rmdir empty; chmod +x script"), null);

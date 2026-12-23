@@ -24,7 +24,9 @@
  *  - git commands that discard uncommitted work (reset --hard, clean -f,
  *    checkout/restore of paths, stash drop/clear); the reset, checkout and
  *    restore checks pass when git status shows nothing to lose, and all but
- *    stash pass in a disposable checkout (a worktree, .tmp/ or /tmp);
+ *    stash pass in a disposable checkout (a worktree, .tmp/ or /tmp). When the
+ *    directory can't be read from the command, it is denied and Claude is asked
+ *    to write the path out;
  *  - force-deleting a main or release branch (other branches can be restored
  *    from the reflog);
  *  - `git commit` whose diff has a heuristic secret match, except unlabeled
@@ -65,22 +67,35 @@ export interface Verdict {
 // Shell text helpers (a small recognizer, not a parser)
 // ---------------------------------------------------------------------------
 
+interface Pipeline {
+  segments: string[];
+  /** Ids of the subshells it runs in, outermost first. */
+  scope: number[];
+  /** The operator before it: && || ; & ( ) or a newline ("" at the start). */
+  joiner: string;
+}
+
 /**
  * Split on unquoted ; & && || ( ) and newlines into pipelines, and each pipeline on | into
  * segments. Redirections (2>&1, &>file) are not separators.
  */
-function splitPipelines(command: string): string[][] {
-  const out: string[][] = [];
+function scopedPipelines(command: string): Pipeline[] {
+  const out: Pipeline[] = [];
   let pipeline: string[] = [];
+  let scope: number[] = [];
+  let scopes = 0;
+  let joiner = "";
   let token = "";
   let quote = "";
   const endSegment = () => {
     if (token.trim()) pipeline.push(token.trim());
     token = "";
   };
-  const endPipeline = () => {
+  const endPipeline = (next = "") => {
     endSegment();
-    if (pipeline.length > 0) out.push(pipeline);
+    if (pipeline.length > 0) out.push({ segments: pipeline, scope, joiner });
+    // `a &&` followed by a line break or a subshell continues the list.
+    if (pipeline.length > 0 || (next !== "\n" && next !== "(")) joiner = next;
     pipeline = [];
   };
   for (let i = 0; i < command.length; i++) {
@@ -99,7 +114,7 @@ function splitPipelines(command: string): string[][] {
     } else if (ch === "|") {
       if (command[i + 1] === "|") {
         i++;
-        endPipeline();
+        endPipeline("||");
       } else {
         if (command[i + 1] === "&") i++; // |&
         endSegment();
@@ -108,8 +123,13 @@ function splitPipelines(command: string): string[][] {
       token += ch; // 2>&1
     } else if (ch === "&" && command[i + 1] === ">" && command[i - 1] !== "&") {
       token += ch; // &>file
+    } else if (ch === "&" && command[i + 1] === "&") {
+      i++;
+      endPipeline("&&");
     } else if (ch === ";" || ch === "&" || ch === "\n" || ch === "(" || ch === ")") {
-      endPipeline();
+      endPipeline(ch);
+      if (ch === "(") scope = [...scope, ++scopes];
+      else if (ch === ")") scope = scope.slice(0, -1);
     } else {
       token += ch;
     }
@@ -117,6 +137,9 @@ function splitPipelines(command: string): string[][] {
   endPipeline();
   return out;
 }
+
+const splitPipelines = (command: string): string[][] =>
+  scopedPipelines(command).map((pipeline) => pipeline.segments);
 
 /** Split on unquoted ; & | ( ) and newlines, plus the bodies of `...` substitutions. */
 export function segments(command: string): string[] {
@@ -180,14 +203,19 @@ function inlineScript(segment: string): string | null {
 export function pipelines(command: string, depth = 0): string[][] {
   const out = splitPipelines(command);
   if (depth > 4) return out;
-  const nested = [...command.matchAll(/`([^`]*)`/g)].map((m) => m[1]);
-  for (const segment of out.flat()) {
-    nested.push(...quotedSubstitutions(segment));
-    const script = inlineScript(segment);
-    if (script !== null) nested.push(script);
-  }
+  const nested = [...backtickBodies(command), ...out.flat().flatMap(nestedCommands)];
   for (const inner of nested) out.push(...pipelines(inner, depth + 1));
   return out;
+}
+
+/** Taken from the whole command: a body with a ; in it spans several segments. */
+const backtickBodies = (command: string): string[] =>
+  [...command.matchAll(/`([^`]*)`/g)].map((m) => m[1]);
+
+/** Commands inside one segment: quoted $(...) bodies, `sh -c` and `eval` scripts. */
+function nestedCommands(segment: string): string[] {
+  const script = inlineScript(segment);
+  return script === null ? quotedSubstitutions(segment) : [...quotedSubstitutions(segment), script];
 }
 
 /** Shell words with quotes removed; adjacent quoted and unquoted parts join (`"$HOME"/x`). */
@@ -547,8 +575,16 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
     // ssh/scp/sftp pass as `-i <key>` (stripped above); `scp <key> host:` copies the key itself.
     users: ["ssh-add", "ssh-keygen"],
   },
-  { re: /\.gnupg\/(?:private-keys|secring)/, label: "the GnuPG private keyring", users: [] },
-  { re: /\bgpg-secret\.asc\b/, label: "an exported GnuPG secret key", users: [] },
+  {
+    re: /\.gnupg\/(?:private-keys|secring)/,
+    label: "the GnuPG private keyring",
+    users: [],
+  },
+  {
+    re: /\bgpg-secret\.asc\b/,
+    label: "an exported GnuPG secret key",
+    users: [],
+  },
   {
     re: /\bage-key\.txt\b|\.config\/sops\/age\/keys\.txt/,
     label: "an age secret key",
@@ -582,9 +618,21 @@ const SECRET_PATHS: { re: RegExp; label: string; users: string[] }[] = [
     label: "stored git credentials",
     users: ["git"],
   },
-  { re: /(?:~|\$HOME|\$\{HOME\}|\/home\/[^/\s]+)\/\.netrc\b/, label: "a .netrc file", users: [] },
-  { re: /\.config\/gh\/hosts\.yml\b/, label: "GitHub CLI tokens", users: ["gh"] },
-  { re: /\.kube\/config\b/, label: "a kubeconfig", users: ["kubectl", "helm", "k9s", "kubectx"] },
+  {
+    re: /(?:~|\$HOME|\$\{HOME\}|\/home\/[^/\s]+)\/\.netrc\b/,
+    label: "a .netrc file",
+    users: [],
+  },
+  {
+    re: /\.config\/gh\/hosts\.yml\b/,
+    label: "GitHub CLI tokens",
+    users: ["gh"],
+  },
+  {
+    re: /\.kube\/config\b/,
+    label: "a kubeconfig",
+    users: ["kubectl", "helm", "k9s", "kubectx"],
+  },
   {
     re: /\.docker\/config\.json\b/,
     label: "Docker registry credentials",
@@ -821,15 +869,15 @@ function gitArgs(segment: string): string[] | null {
   return argv.slice(i);
 }
 
-/** -C <dir> from git's global options, resolved against cwd. */
-function gitDir(segment: string, cwd: string): string {
+/** Where git runs: `from`, moved by the -C options. */
+function gitPlace(segment: string, from: Place, command: string): Place {
   const argv = commandWords(segment);
-  let dir = cwd;
+  let place = from;
   for (let i = 1; i < argv.length && argv[i].startsWith("-"); i++) {
-    if (argv[i] === "-C" && argv[i + 1]) dir = expandPath(argv[++i], dir);
+    if (argv[i] === "-C" && argv[i + 1]) place = enter(argv[++i], place, command);
     else if (["-c", "--git-dir", "--work-tree", "--namespace"].includes(argv[i])) i++;
   }
-  return dir;
+  return place;
 }
 
 const PROTECTED_BRANCH = /^(?:main|master|develop|trunk|production|release(?:[/-].*)?)$/;
@@ -956,27 +1004,66 @@ const CHECKOUT_DISCARDS = new Set(["reset", "checkout", "restore", "clean"]);
 const DISPOSABLE_ROOT =
   /\/\.t3\/worktrees\/[^/]+\/[^/]|\/\.worktrees\/[^/]|\/\.tmp\/[^/]|^(?:\/private)?\/(?:var\/)?tmp\/[^/]/;
 
+/** The closest ancestor of `dir`, or `dir` itself, that holds a .git. */
+function gitRoot(dir: string): string | null {
+  for (let root = realPath(dir); ; root = dirname(root)) {
+    // realPath again: `dir` may not exist yet, below a link to another checkout.
+    if (existsSync(join(root, ".git"))) return realPath(root);
+    if (root === dirname(root)) return null;
+  }
+}
+
 /**
  * Whether `dir` belongs to a throwaway checkout: a worktree, or a clone in .tmp/ or /tmp. The
  * enclosing git root decides, since a plain folder in `.tmp/` is still the main checkout.
  */
 export function isDisposable(dir: string): boolean {
-  for (let root = realPath(dir); ; root = dirname(root)) {
-    if (existsSync(join(root, ".git"))) return DISPOSABLE_ROOT.test(root);
-    if (root === dirname(root)) return false;
-  }
+  return DISPOSABLE_ROOT.test(gitRoot(dir) ?? realPath(dir));
 }
 
-/** A literal `X=/path` segment, when nothing else in the command sets X. */
-function pathVariable(segment: string, command: string): [string, string] | null {
-  const [word, ...more] = words(segment);
-  const [, name, value] = /^([A-Za-z_]\w*)=([\w./~$@+-]+)$/.exec(word ?? "") ?? [];
-  if (!name || !value || more.length > 0) return null;
-  const sets = command.match(new RegExp(String.raw`(?<![\w$])${name}\+?=`, "g")) ?? [];
-  const rebound = new RegExp(
-    String.raw`\b(?:for|read|select|unset|mapfile|getopts)\b[^\n;|&]*\b${name}\b`,
+// ---------------------------------------------------------------------------
+// Following a command through its directories
+// ---------------------------------------------------------------------------
+
+interface Place {
+  dir: string;
+  /** False when the directory depends on something the command text doesn't show. */
+  known: boolean;
+}
+
+/** Whether `name` only takes plain relative names, as in `for name in a b/c`. */
+function loopsOverNames(name: string, command: string): boolean {
+  const loop = new RegExp(String.raw`\bfor\s+${name}\s+in\s+([^\n;]*)`, "g");
+  const lists = [...command.matchAll(loop)].map((m) => m[1].trim().split(/\s+/));
+  const assigned = new RegExp(String.raw`(?<![\w$])${name}\+?=`).test(command);
+  return (
+    !assigned &&
+    lists.length > 0 &&
+    lists.flat().every((item) => /^\w[\w./-]*$/.test(item) && !item.includes(".."))
   );
-  return sets.length === 1 && !rebound.test(command) ? [name, value] : null;
+}
+
+/**
+ * The place `cd path` leads to. An unresolved part below a literal folder (`/repo/.tmp/$t`) is
+ * fine, since the folder decides the checkout. One that starts the path, or may climb out with
+ * `..`, makes the place unknown.
+ */
+function enter(path: string, from: Place, command: string): Place {
+  const place = {
+    dir: expandPath(path, from.dir),
+    known: from.known || isAbsolute(path) || /^~(?=\/|$)/.test(path),
+  };
+  const open = path.search(/[$`*?{[]/);
+  if (open < 0) return place;
+  const rest = path.slice(path.lastIndexOf("/", open) + 1);
+  const names = [...rest.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map((m) => m[1]);
+  const climbs = names.some((name) =>
+    new RegExp(String.raw`(?<![\w$])${name}(?:=|\s+in\s)[^\n;]*\.\.`).test(command),
+  );
+  const startsOpen =
+    rest === path && /^[$`]/.test(path) && !(names[0] && loopsOverNames(names[0], command));
+  if (rest.includes("..") || climbs || startsOpen) place.known = false;
+  return place;
 }
 
 function expandVariables(text: string, vars: Map<string, string>): string {
@@ -984,6 +1071,212 @@ function expandVariables(text: string, vars: Map<string, string>): string {
     /\$(?:\{(\w+)\}|(\w+))/g,
     (whole, braced, bare) => vars.get(braced ?? bare) ?? whole,
   );
+}
+
+/** `X=/path` or `export X=/path Y=z`: the literal values, unless the command sets X otherwise. */
+function assignments(segment: string, command: string): [string, string][] {
+  const all = words(segment);
+  const sets = (all[0] === "export" ? all.slice(1) : all).map((w) =>
+    /^([A-Za-z_]\w*)=(.*)$/s.exec(w),
+  );
+  if (!sets.every((m) => m !== null)) return []; // `X=1 cmd` sets X for cmd only
+  // Single-quoted text belongs to another program, unless the shell runs it later.
+  const shell = /\b(?:eval|trap)\b/.test(command) ? command : command.replace(/'[^']*'/g, "''");
+  return sets
+    .filter(([, name, value]) => {
+      const values = [
+        ...shell.matchAll(new RegExp(String.raw`(?<![\w$])${name}(\+?=[^\s;&|)]*)`, "g")),
+      ].map((m) => m[1]);
+      const rebound = new RegExp(
+        String.raw`\b(?:for|read|select|unset|mapfile|getopts)\b[^\n;|&]*\b${name}\b`,
+      );
+      return (
+        /^[\w./~$@+-]+$/.test(value) &&
+        new Set(values).size <= 1 &&
+        !values[0]?.startsWith("+") &&
+        !rebound.test(shell)
+      );
+    })
+    .map(([, name, value]) => [name, value]);
+}
+
+interface Step {
+  segment: string;
+  /** The segment with the variables the command itself sets filled in. */
+  text: string;
+  place: Place;
+  /** In a function body, which runs wherever the function is called. */
+  inFunction: boolean;
+}
+
+interface Trace {
+  steps: Step[];
+  /** The order of `cd`s is unclear, so a command may run in any of the `entered` places. */
+  unclear: boolean;
+  entered: Place[];
+}
+
+interface Block {
+  kind: "function" | "group" | "loop" | "if";
+  /** How many subshells deep it opened. */
+  level: number;
+}
+
+const BLOCK_STARTS = new Map<string, Block["kind"]>([
+  ["{", "group"],
+  ["do", "loop"],
+  ["if", "if"],
+]);
+/** The word that ends a block, with the kinds it can end. */
+const BLOCK_ENDS = new Map<string, Block["kind"][]>([
+  ["}", ["function", "group"]],
+  ["done", ["loop"]],
+  ["fi", ["if"]],
+]);
+/** Stands in for `name() {`, see FUNCTION. */
+const FUNCTION_BODY = "{ function_body";
+
+/** Open or close a block if `segment` starts with one of its words. */
+function trackBlocks(blocks: Block[], segment: string, level: number): void {
+  const word = words(segment)[0] ?? "";
+  const kind = segment === FUNCTION_BODY ? "function" : BLOCK_STARTS.get(word);
+  if (kind) {
+    blocks.push({ kind, level });
+    return;
+  }
+  const open = blocks.at(-1);
+  if (open && BLOCK_ENDS.get(word)?.includes(open.kind)) blocks.pop();
+}
+
+/** The variables `segment` can use: those set so far and the ones that follow the directory. */
+function variablesAt(place: Place, vars: Map<string, string>, segment: string) {
+  const all = new Map(vars);
+  if (!place.known) return all;
+  all.set("PWD", place.dir);
+  const root = segment.includes("$GIT_TOPLEVEL") ? gitRoot(place.dir) : null;
+  if (root) all.set("GIT_TOPLEVEL", root);
+  return all;
+}
+
+/** Where one shell or subshell is. */
+interface Shell {
+  here: Place;
+  /** For `cd -`. */
+  last: Place;
+  /** It moved in an && list whose earlier commands may fail, so the `cd` may not have run. */
+  maybe: boolean;
+}
+
+const TOPLEVEL = /\$\(\s*git\s+rev-parse\s+--show-toplevel\s*(?:2>\s*\/dev\/null\s*)?\)/g;
+const FUNCTION = /(?:\bfunction\s+[\w-]+\s*(?:\(\s*\)\s*)?|[\w-]+\s*\(\s*\)\s*)\{/g;
+
+/**
+ * Every segment of `command` with the directory it runs in. Subshells keep their `cd` to
+ * themselves. A `cd` that may not happen, or that a loop or function repeats, makes the rest
+ * unclear.
+ */
+function trace(command: string, cwd: string): Trace {
+  const out: Trace = { steps: [], unclear: false, entered: [] };
+  const vars = new Map([["HOME", HOME]]);
+  walk(splitScripts(command).shell, { dir: cwd, known: true }, 0);
+  return out;
+
+  function walk(source: string, start: Place, depth: number): void {
+    const text = source.replace(TOPLEVEL, "$GIT_TOPLEVEL").replace(FUNCTION, `${FUNCTION_BODY};`);
+    if (depth === 0) out.entered.push(start);
+    if (/\bpopd\b|(?:^|[\s;])case\s[^\n]*\sin\b|\|\|\s*(?:\{\s*)?(?:cd|pushd)\s/.test(text))
+      out.unclear = true;
+    const shells = new Map<string, Shell>();
+    const shellFor = (scope: number[]): Shell => {
+      const key = scope.join();
+      let shell = shells.get(key);
+      if (!shell) {
+        const parent = scope.length > 0 ? shellFor(scope.slice(0, -1)).here : start;
+        shell = { here: parent, last: parent, maybe: false };
+        shells.set(key, shell);
+      }
+      return shell;
+    };
+    const blocks: Block[] = [];
+    let functions = false; // a function was defined, and may run after any later `cd`
+    let afterCd = true; // every command so far in this && list was a `cd`
+
+    for (const { segments: parts, scope, joiner } of scopedPipelines(text)) {
+      const shell = shellFor(scope);
+      if (joiner !== "&&") {
+        for (let n = 0; n <= scope.length; n++) {
+          const outer = shellFor(scope.slice(0, n));
+          if (outer.maybe) out.unclear = true;
+          outer.maybe = false;
+        }
+        afterCd = true;
+      }
+      for (const segment of parts) {
+        const level = scope.length;
+        trackBlocks(blocks, segment, level);
+        functions ||= segment === FUNCTION_BODY;
+
+        const { here } = shell;
+        const known = variablesAt(here, vars, segment);
+        const filled = expandVariables(segment, known);
+        for (const [name, value] of assignments(segment, text))
+          vars.set(name, expandVariables(value, known));
+
+        const argv = commandWords(filled);
+        if (argv[0] !== "cd" && argv[0] !== "pushd") {
+          if (argv.length > 0) afterCd = false;
+          const inFunction = blocks.some((b) => b.kind === "function");
+          out.steps.push({ segment, text: filled, place: here, inFunction });
+          if (depth <= 4) for (const inner of nestedCommands(segment)) walk(inner, here, depth + 1);
+          continue;
+        }
+        if (parts.length > 1) continue; // in a pipeline, `cd` runs in a subshell
+        // A bare `cd` goes home; `cd -` goes back.
+        const to = argv.slice(1).find((a) => a === "-" || !a.startsWith("-"));
+        const next =
+          to === "-" ? shell.last : enter(to ?? (argv[0] === "cd" ? HOME : "$"), here, text);
+        const repeats = blocks.some((b) => b.kind !== "group" && b.level === level);
+        if (repeats) out.unclear = true;
+        const certain = afterCd && !repeats && level === 0 && depth === 0;
+        if (certain && !functions && !out.unclear) out.entered = [];
+        if (!afterCd) shell.maybe = true;
+        out.entered.push(next);
+        shell.last = here;
+        shell.here = next;
+      }
+    }
+    if (depth <= 4)
+      for (const inner of backtickBodies(text)) walk(inner, shellFor([]).here, depth + 1);
+  }
+}
+
+/** Whether a git command that discards work may run, must be confirmed, or can't be judged. */
+function judgeDiscard(
+  step: Step,
+  args: string[],
+  { unclear, entered }: Trace,
+  command: string,
+  disposable: (dir: string) => boolean,
+): "allow" | "ask" | "unknown" {
+  const place = gitPlace(step.text, step.place, command);
+  const stashed = /\bstash\s+(?:pop|apply)\b/.test(command); // git status may be out of date
+  const otherDir = /--git-dir|--work-tree|\bGIT_\w+=/.test(command);
+  const anywhere = unclear || step.inFunction;
+  if (CHECKOUT_DISCARDS.has(args[0]) && !otherDir) {
+    const places = anywhere
+      ? [place, ...entered.map((from) => gitPlace(step.text, from, command))]
+      : [place];
+    const own = !place.known || disposable(place.dir);
+    if (own && places.some((p) => !p.known)) return "unknown";
+    if (places.every((p) => disposable(p.dir))) return "allow";
+  }
+  return !anywhere &&
+    !stashed &&
+    !otherDir &&
+    place.known &&
+    nothingToLose(step.text, args, place.dir)
+    ? "allow"
+    : "ask";
 }
 
 // ---------------------------------------------------------------------------
@@ -1060,10 +1353,9 @@ export function commitSecrets(diff: string): Verdict | null {
   return { decision: high ? "deny" : "ask", reason };
 }
 
-function commitScan(segment: string, cwd: string): Verdict | null {
+function commitScan(segment: string, dir: string): Verdict | null {
   const args = gitArgs(segment);
   if (!args || args[0] !== "commit") return null;
-  const dir = gitDir(segment, cwd);
   const rest = args.slice(1);
   let diff = runGit(dir, ["diff", "--cached", "--no-color", "--no-ext-diff", "--unified=0"]);
   // -a / --all commit tracked modifications that are not staged yet.
@@ -1117,33 +1409,9 @@ export function evaluateCommand(
       `The command reads ${secret}. Don't read or move credentials; ask the user if this is really needed.`,
     );
 
-  let dir = cwd;
-  // `cd -`, a cd inside a subshell, or a stash brought back first: git status now says nothing
-  // reliable about the state when the git command runs.
-  const unsure = /\bcd\s+-(?=\s|$|[;&|)])|\(\s*cd\s|\bstash\s+(?:pop|apply)\b/.test(command);
-  // Where discarding is fine, `cd "$X"` is followed too. Every directory the command enters
-  // must be disposable (and the starting one, when the order is unclear), or the check is off.
-  const literal = (path: string) => !/[$`*?{}]/.test(path);
-  const vars = new Map<string, string>();
-  let here = cwd;
-  let mayDiscard =
-    !/--git-dir|--work-tree|\bGIT_\w+=/.test(command) &&
-    (!(unsure || /\bpopd\b/.test(command)) || disposable(cwd));
-  for (const segment of all) {
-    const argv = commandWords(segment);
-    if (argv[0] === "cd" || argv[0] === "pushd") {
-      // Follow `cd sub && git commit`; a bare `cd` goes home, `cd -` is unknown.
-      const to = argv.slice(1).find((a) => a === "-" || !a.startsWith("-"));
-      if (to !== "-") {
-        here = to === undefined ? HOME : expandPath(expandVariables(to, vars), here);
-        mayDiscard &&= literal(here) && disposable(here);
-      }
-      if (to === undefined && argv[0] === "cd") dir = HOME;
-      else if (to !== undefined && to !== "-") dir = expandPath(to, dir);
-      continue;
-    }
-    const variable = pathVariable(segment, command);
-    if (variable) vars.set(variable[0], expandVariables(variable[1], vars));
+  const traced = trace(command, cwd);
+  for (const step of traced.steps) {
+    const { segment, text, place } = step;
     const [program, ...diskArgs] = programWords(segment);
     const cmd = baseName(program ?? "");
     if (
@@ -1156,18 +1424,19 @@ export function evaluateCommand(
       denies.push("Refusing a disk write or filesystem format.");
     else if (cmd === "dd" || cmd === "fdisk")
       asks.push("Check the input and output before running " + cmd + ".");
-    const rm = rmViolation(segment, dir);
+    const rm = rmViolation(segment, place.dir);
     if (rm) denies.push(`Refusing a catastrophic delete: ${rm}. Delete specific paths instead.`);
-    const args = gitArgs(segment);
+    const args = gitArgs(text);
     const ask = args && gitAsk(args);
     if (ask) {
-      const target = gitDir(expandVariables(segment, vars), here);
-      const throwaway =
-        mayDiscard && CHECKOUT_DISCARDS.has(args[0]) && literal(target) && disposable(target);
-      if (!throwaway && (unsure || !nothingToLose(segment, args, gitDir(segment, dir))))
-        asks.push(`This runs ${ask}. Confirm before it runs.`);
+      const verdict = judgeDiscard(step, args, traced, command, disposable);
+      if (verdict === "unknown")
+        denies.push(
+          `Can't tell which checkout this would run ${ask} in, because the directory comes from a variable or a substitution. Run it again with the full path written out, e.g. \`git -C /full/path ${args[0]} …\`.`,
+        );
+      else if (verdict === "ask") asks.push(`This runs ${ask}. Confirm before it runs.`);
     }
-    commitVerdict ??= commitScan(segment, dir);
+    commitVerdict ??= commitScan(segment, gitPlace(text, place, command).dir);
   }
   if (commitVerdict?.decision === "deny") denies.push(commitVerdict.reason);
   else if (commitVerdict) asks.push(commitVerdict.reason);
@@ -1213,7 +1482,10 @@ export function evaluate(
   );
   if (confirm.length === 0) return verdict;
   const ask = `This runs ${confirm.join(", ")}, which can't be undone. Confirm before it runs.`;
-  return { decision: "ask", reason: verdict ? `${verdict.reason}\n${ask}` : `bash-guard: ${ask}` };
+  return {
+    decision: "ask",
+    reason: verdict ? `${verdict.reason}\n${ask}` : `bash-guard: ${ask}`,
+  };
 }
 
 if (import.meta.main)
