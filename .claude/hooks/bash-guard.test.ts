@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
-import { evaluate, evaluateCommand, segments } from "./bash-guard.ts";
+import { evaluate, evaluateCommand, isDisposable, segments } from "./bash-guard.ts";
 
 const HOME = homedir();
 const project = join(HOME, "projects", "example");
@@ -222,9 +222,20 @@ describe("asks", () => {
     "git push --force-with-lease=main origin main",
     "git push origin +main",
     "git push origin :old-branch",
-    "git push --delete origin old",
+    "git push --delete origin main",
+    "git push origin --delete old release/1.2",
+    "git push origin --delete refs/heads/master",
+    "git push origin --delete v1.2.0",
+    "git push origin --delete refs/tags/nightly",
+    'git push origin --delete "$B"',
+    "git push --delete old",
+    "git push --force origin --delete old",
+    "git push -fd origin old",
+    "git push --mirror --delete origin old",
     "git -C sub reset --hard HEAD~1",
     "git clean -fdx",
+    "git clean -fd -e -n",
+    "git clean -fd -en",
     "git checkout -- src/app.ts",
     "git checkout .",
     "git restore src/app.ts",
@@ -235,6 +246,24 @@ describe("asks", () => {
   for (const command of cases) {
     test(command, () => assert.equal(decide(command), "ask"));
   }
+});
+
+describe("allows deleting ordinary remote branches and git clean dry runs", () => {
+  for (const command of [
+    "git push origin --delete implement/1420",
+    "git push --delete origin old",
+    "git push origin -d fix/a fix/b 2>&1 | tail -2",
+    "git push origin --delete old 2>/dev/null",
+    "git push origin --delete --force-with-lease=old:1e0ed2c4 old",
+    "git -C /some/repo push origin --delete refs/heads/old",
+    "git clean -fdXn",
+    "git clean -fd --dry-run",
+  ])
+    test(command, () => assert.equal(decide(command), "allow"));
+
+  test("a force push next to a branch delete still asks", () => {
+    assert.equal(decide("git push origin --delete old && git push -f origin main"), "ask");
+  });
 });
 
 describe("allows ordinary commands", () => {
@@ -318,6 +347,9 @@ describe("scratch folders", () => {
 describe("git commands with nothing to lose", () => {
   const repo = mkdtempSync(join(tmpdir(), "bash-guard-git-"));
   after(() => rmSync(repo, { recursive: true, force: true }));
+  // The temp dir is disposable; judge this repo as a main checkout.
+  const decide = (command: string, cwd: string) =>
+    evaluateCommand(command, cwd, () => false)?.decision ?? "allow";
   const git = (...args: string[]) =>
     execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
   git("init", "-q");
@@ -350,6 +382,90 @@ describe("git commands with nothing to lose", () => {
     writeFileSync(join(repo, "new.ts"), "x\n");
     assert.equal(decide("git checkout HEAD -- new.ts", repo), "ask");
     rmSync(join(repo, "new.ts"));
+  });
+});
+
+describe("discarding work in a disposable checkout", () => {
+  const main = join(HOME, "projects", "example");
+  const tree = join(main, ".worktrees", "issue-1");
+  const inTree = (command: string, cwd = tree) =>
+    evaluateCommand(command, cwd, (dir) => dir === tree || dir.startsWith(`${tree}/`))?.decision ??
+    "allow";
+
+  test("passes without asking", () => {
+    for (const c of [
+      "git reset --hard",
+      "git clean -fdx",
+      "git checkout -- $F",
+      'sed -i s/a/b/ x.ts; make test; git checkout -q -- "$f"',
+      "cd apps/web && git restore . && cd ../.. && git checkout .",
+      "(cd apps/web && make); git checkout -- src",
+    ])
+      assert.equal(inTree(c), "allow", c);
+  });
+
+  test("follows cd, -C and literal variables from the main checkout", () => {
+    for (const c of [
+      "cd .worktrees/issue-1 && git reset --hard",
+      `git -C ${tree} checkout -- .`,
+      `W=${tree}; cd "$W/apps" && git checkout -- $F`,
+      `R=${main}\nW=$R/.worktrees/issue-1\ngit -C \${W} clean -fd`,
+    ])
+      assert.equal(inTree(c, main), "allow", c);
+  });
+
+  test("asks when it is, or may be, another checkout", () => {
+    for (const c of [
+      `cd ${main} && git reset --hard`,
+      `git -C ${main} checkout -- src`,
+      "cd ../.. && git checkout -- $F",
+      'cd "$R" && git checkout -- .',
+      "cd $(git rev-parse --show-toplevel) && git reset --hard",
+      `W=${tree}; W=${main}; cd $W && git reset --hard`,
+      `W=${tree}; for W in a b; do cd $W && git reset --hard; done`,
+      `GIT_DIR=${main}/.git git reset --hard`,
+      `git --git-dir=${main}/.git reset --hard`,
+    ])
+      assert.equal(inTree(c), "ask", c);
+    assert.equal(inTree(`(cd ${tree}) && git reset --hard`, main), "ask");
+    assert.equal(inTree(`cd ${tree}; cd -; git checkout -- $F`, main), "ask");
+  });
+
+  test("keeps every other check", () => {
+    assert.equal(inTree("git stash drop"), "ask"); // stashes are shared between worktrees
+    assert.equal(inTree("git push --force"), "ask");
+    assert.equal(inTree("git branch -D main"), "ask");
+    assert.equal(inTree("git reset --hard && rm -rf ~"), "deny");
+  });
+
+  test("the enclosing git root decides what is disposable", () => {
+    // Under $HOME, since everything in the temp dir is disposable.
+    const root = mkdtempSync(join(HOME, ".bash-guard-test-"));
+    try {
+      for (const dir of [
+        ".git",
+        ".tmp/plain",
+        ".tmp/clone/.git",
+        ".tmp/clone/src",
+        ".worktrees/a/b/.git",
+        ".t3/worktrees/example/t3-1/.git",
+      ])
+        mkdirSync(join(root, dir), { recursive: true });
+      symlinkSync(root, join(root, ".tmp", "link"));
+      const check = (dir: string) => isDisposable(join(root, dir));
+      for (const dir of [
+        ".tmp/clone",
+        ".tmp/clone/src",
+        ".worktrees/a/b",
+        ".t3/worktrees/example/t3-1",
+      ])
+        assert.equal(check(dir), true, dir);
+      for (const dir of ["", ".tmp", ".tmp/plain", ".tmp/missing", ".worktrees", ".tmp/link"])
+        assert.equal(check(dir), false, dir || "main checkout");
+      assert.equal(isDisposable("/no/such/repo"), false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -418,6 +534,23 @@ describe("commit-time secret scan", () => {
     writeFileSync(join(repo, "config.yaml"), line);
     git("add", "config.yaml");
     assert.equal(decide("git commit -m config", repo), "ask");
+  });
+
+  test("a 64-hex value passes in a test file unless it reads as a key", () => {
+    const hash = "bde39181e19cfec88960f07975fbfa88".repeat(2);
+    const commit = (file: string, line: string) => {
+      reset();
+      mkdirSync(dirname(join(repo, file)), { recursive: true });
+      writeFileSync(join(repo, file), `${line}\n`);
+      git("add", file);
+      return decide("git commit -m hash", repo);
+    };
+    assert.equal(commit("core/test/sync-schema.test.ts", `  44: "${hash}",`), "allow");
+    assert.equal(commit("oplog/oplog_test.go", `\t44: "${hash}",`), "allow");
+    assert.equal(commit("oplog/oplog.go", `\t44: "${hash}",`), "ask");
+    assert.equal(commit("test/fixture.yaml", `key: ${hash}`), "ask");
+    assert.equal(commit("wallet_test.go", `privateKey := "${hash}"`), "ask");
+    assert.equal(commit("aws_test.go", `k := "${awsKey}" // ${hash}`), "deny");
   });
 
   test("allows a clean commit", () => {

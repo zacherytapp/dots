@@ -20,13 +20,15 @@
  *  - `git commit` whose staged diff contains a vendor-format credential.
  *
  * Asked (the user confirms in the permission prompt):
- *  - force or destructive git push;
+ *  - force or destructive git push, except deleting ordinary remote branches by name;
  *  - git commands that discard uncommitted work (reset --hard, clean -f,
  *    checkout/restore of paths, stash drop/clear); the reset, checkout and
- *    restore checks pass when git status shows nothing to lose;
+ *    restore checks pass when git status shows nothing to lose, and all but
+ *    stash pass in a disposable checkout (a worktree, .tmp/ or /tmp);
  *  - force-deleting a main or release branch (other branches can be restored
  *    from the reflog);
- *  - `git commit` whose diff has a heuristic secret match;
+ *  - `git commit` whose diff has a heuristic secret match, except unlabeled
+ *    64-hex values in test files, which are hashes;
  *  - rm, rmdir, shred, unlink, chmod and chown. These used to be settings.json
  *    `ask` rules, but an ask rule prompts even in auto mode; this check is
  *    skipped there. T3 Full Access also skips routine rm, rmdir and chmod prompts.
@@ -43,7 +45,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { findSecrets, formatFindings } from "./secret-guard.ts";
-import { WARN_ONLY_MODES, isRecord, preToolUse, runHook } from "./lib/hook-io.ts";
+import { WARN_ONLY_MODES, isRecord, preToolUse, realPath, runHook } from "./lib/hook-io.ts";
 
 const HOME = homedir();
 
@@ -830,6 +832,41 @@ function gitDir(segment: string, cwd: string): string {
   return dir;
 }
 
+const PROTECTED_BRANCH = /^(?:main|master|develop|trunk|production|release(?:[/-].*)?)$/;
+
+/** A literal branch name that is neither protected nor a tag (`tags/x`, `v1.2.0`). */
+function isOrdinaryBranch(name: string): boolean {
+  const branch = name.replace(/^(?:refs\/)?heads\//, "");
+  return (
+    /^[\w./-]+$/.test(branch) &&
+    !PROTECTED_BRANCH.test(branch) &&
+    !/^(?:refs\/|tags\/|v?\d+(?:\.\d+)+)/.test(branch)
+  );
+}
+
+/**
+ * `git push <remote> --delete <branch>…` naming only ordinary branches, as after a merge. A
+ * protected branch, a tag, a variable or any other forcing flag still counts as destructive.
+ */
+function deletesOrdinaryBranches(rest: string[]): boolean {
+  if (!rest.includes("--delete") && !rest.includes("-d")) return false;
+  const forcing = /^(?:--force|--mirror|--prune|--all|--tags|-[a-zA-Z]*f[a-zA-Z]*)$/;
+  if (rest.some((a) => forcing.test(a))) return false;
+  const isRedirect = (a: string) => /^&?\d*>/.test(a) || a === "/dev/null";
+  const names = rest.filter((a) => !a.startsWith("-") && !isRedirect(a));
+  // The first name is the remote. It is checked too, in case an option's value shifted the list.
+  return names.length > 1 && names.every(isOrdinaryBranch);
+}
+
+/** `git clean -n`: prints what it would delete. The value of -e/--exclude is not a flag. */
+function cleanDryRun(rest: string[]): boolean {
+  return rest.some(
+    (a, i) =>
+      (a === "--dry-run" || /^-[a-dfgi-zA-Z]*n/.test(a)) &&
+      !/^(?:-[a-zA-Z]*e|--exclude)$/.test(rest[i - 1] ?? ""),
+  );
+}
+
 function gitAsk(args: string[]): string | null {
   const [sub, ...rest] = args;
   const has = (...flags: string[]) => rest.some((a) => flags.includes(a));
@@ -837,6 +874,7 @@ function gitAsk(args: string[]): string | null {
     rest.some((a) => new RegExp(`^-[a-zA-Z]*${letter}[a-zA-Z]*$`).test(a));
   switch (sub) {
     case "push":
+      if (deletesOrdinaryBranches(rest)) return null;
       return has(
         "--force",
         "--force-with-lease",
@@ -854,6 +892,7 @@ function gitAsk(args: string[]): string | null {
       // --keep refuses to run rather than lose local changes.
       return has("--hard", "--merge") ? "git reset that discards uncommitted changes" : null;
     case "clean":
+      if (cleanDryRun(rest)) return null;
       return shortHas("f") || has("--force") ? "git clean that deletes untracked files" : null;
     case "checkout": {
       const dashdash = rest.indexOf("--");
@@ -872,7 +911,7 @@ function gitAsk(args: string[]): string | null {
       return rest[0] === "drop" || rest[0] === "clear" ? `git stash ${rest[0]}` : null;
     case "branch":
       return (has("-D") || (has("-d", "--delete") && has("-f", "--force"))) &&
-        rest.some((a) => /^(?:main|master|develop|trunk|production|release(?:[/-].*)?)$/.test(a))
+        rest.some((a) => PROTECTED_BRANCH.test(a))
         ? "force-deleting a main or release branch"
         : null;
     default:
@@ -910,6 +949,41 @@ function nothingToLose(segment: string, args: string[], dir: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Subcommands that only discard work in the checkout they run in (stashes are shared). */
+const CHECKOUT_DISCARDS = new Set(["reset", "checkout", "restore", "clean"]);
+const DISPOSABLE_ROOT =
+  /\/\.t3\/worktrees\/[^/]+\/[^/]|\/\.worktrees\/[^/]|\/\.tmp\/[^/]|^(?:\/private)?\/(?:var\/)?tmp\/[^/]/;
+
+/**
+ * Whether `dir` belongs to a throwaway checkout: a worktree, or a clone in .tmp/ or /tmp. The
+ * enclosing git root decides, since a plain folder in `.tmp/` is still the main checkout.
+ */
+export function isDisposable(dir: string): boolean {
+  for (let root = realPath(dir); ; root = dirname(root)) {
+    if (existsSync(join(root, ".git"))) return DISPOSABLE_ROOT.test(root);
+    if (root === dirname(root)) return false;
+  }
+}
+
+/** A literal `X=/path` segment, when nothing else in the command sets X. */
+function pathVariable(segment: string, command: string): [string, string] | null {
+  const [word, ...more] = words(segment);
+  const [, name, value] = /^([A-Za-z_]\w*)=([\w./~$@+-]+)$/.exec(word ?? "") ?? [];
+  if (!name || !value || more.length > 0) return null;
+  const sets = command.match(new RegExp(String.raw`(?<![\w$])${name}\+?=`, "g")) ?? [];
+  const rebound = new RegExp(
+    String.raw`\b(?:for|read|select|unset|mapfile|getopts)\b[^\n;|&]*\b${name}\b`,
+  );
+  return sets.length === 1 && !rebound.test(command) ? [name, value] : null;
+}
+
+function expandVariables(text: string, vars: Map<string, string>): string {
+  return text.replace(
+    /\$(?:\{(\w+)\}|(\w+))/g,
+    (whole, braced, bare) => vars.get(braced ?? bare) ?? whole,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -958,11 +1032,18 @@ export function addedLines(diff: string): Map<string, string[]> {
 const CONFIG_FILE =
   /(?:^|\/)\.env(?:\.|$)|\.(?:env|ya?ml|toml|json|ini|conf|cfg|properties|tfvars)$/i;
 
+const TEST_FILE =
+  /(?:^|\/)(?:tests?|__tests__|testdata|fixtures?|__snapshots__)\/|[._-](?:test|spec)\.\w+$/i;
+
 export function commitSecrets(diff: string): Verdict | null {
   const hits: string[] = [];
   let high = false;
   for (const [file, lines] of addedLines(diff)) {
-    const findings = findSecrets(lines.join("\n"), "commit", CONFIG_FILE.test(file));
+    const config = CONFIG_FILE.test(file);
+    // warnOnly marks 64-hex values with no key wording nearby: in a test, a hash.
+    const findings = findSecrets(lines.join("\n"), "commit", config).filter(
+      (f) => !f.warnOnly || config || !TEST_FILE.test(file),
+    );
     if (findings.length === 0) continue;
     high ||= findings.some((f) => f.confidence === "high");
     hits.push(`${file}:\n${formatFindings(findings).replace(/^/gm, "  ")}`);
@@ -997,7 +1078,11 @@ function commitScan(segment: string, cwd: string): Verdict | null {
 // ---------------------------------------------------------------------------
 
 /** The strongest verdict for a Bash command, or null to stay out of the way. */
-export function evaluateCommand(rawCommand: string, cwd: string): Verdict | null {
+export function evaluateCommand(
+  rawCommand: string,
+  cwd: string,
+  disposable = isDisposable,
+): Verdict | null {
   const command = scrubInert(rawCommand);
   const groups = pipelines(command);
   const all = groups.flat();
@@ -1036,15 +1121,29 @@ export function evaluateCommand(rawCommand: string, cwd: string): Verdict | null
   // `cd -`, a cd inside a subshell, or a stash brought back first: git status now says nothing
   // reliable about the state when the git command runs.
   const unsure = /\bcd\s+-(?=\s|$|[;&|)])|\(\s*cd\s|\bstash\s+(?:pop|apply)\b/.test(command);
+  // Where discarding is fine, `cd "$X"` is followed too. Every directory the command enters
+  // must be disposable (and the starting one, when the order is unclear), or the check is off.
+  const literal = (path: string) => !/[$`*?{}]/.test(path);
+  const vars = new Map<string, string>();
+  let here = cwd;
+  let mayDiscard =
+    !/--git-dir|--work-tree|\bGIT_\w+=/.test(command) &&
+    (!(unsure || /\bpopd\b/.test(command)) || disposable(cwd));
   for (const segment of all) {
     const argv = commandWords(segment);
     if (argv[0] === "cd" || argv[0] === "pushd") {
       // Follow `cd sub && git commit`; a bare `cd` goes home, `cd -` is unknown.
       const to = argv.slice(1).find((a) => a === "-" || !a.startsWith("-"));
+      if (to !== "-") {
+        here = to === undefined ? HOME : expandPath(expandVariables(to, vars), here);
+        mayDiscard &&= literal(here) && disposable(here);
+      }
       if (to === undefined && argv[0] === "cd") dir = HOME;
       else if (to !== undefined && to !== "-") dir = expandPath(to, dir);
       continue;
     }
+    const variable = pathVariable(segment, command);
+    if (variable) vars.set(variable[0], expandVariables(variable[1], vars));
     const [program, ...diskArgs] = programWords(segment);
     const cmd = baseName(program ?? "");
     if (
@@ -1061,8 +1160,13 @@ export function evaluateCommand(rawCommand: string, cwd: string): Verdict | null
     if (rm) denies.push(`Refusing a catastrophic delete: ${rm}. Delete specific paths instead.`);
     const args = gitArgs(segment);
     const ask = args && gitAsk(args);
-    if (ask && (unsure || !nothingToLose(segment, args, gitDir(segment, dir))))
-      asks.push(`This runs ${ask}. Confirm before it runs.`);
+    if (ask) {
+      const target = gitDir(expandVariables(segment, vars), here);
+      const throwaway =
+        mayDiscard && CHECKOUT_DISCARDS.has(args[0]) && literal(target) && disposable(target);
+      if (!throwaway && (unsure || !nothingToLose(segment, args, gitDir(segment, dir))))
+        asks.push(`This runs ${ask}. Confirm before it runs.`);
+    }
     commitVerdict ??= commitScan(segment, dir);
   }
   if (commitVerdict?.decision === "deny") denies.push(commitVerdict.reason);
