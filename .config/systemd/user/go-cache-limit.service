@@ -1,5 +1,5 @@
 [Unit]
-Description=Clear the Go build cache when it is over its size limit
+Description=Trim the Go build cache to its size limit
 
 [Service]
 Type=oneshot

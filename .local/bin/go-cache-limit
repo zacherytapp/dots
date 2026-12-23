@@ -1,27 +1,54 @@
 #!/usr/bin/env bash
-# Clears the Go build cache when it is over GO_CACHE_LIMIT_GB (default 10).
-# Run hourly by go-cache-limit.timer. Waits for Go to be idle, and skips the run if it never is.
+# Trims the Go build cache to GO_CACHE_LIMIT_GB (default 10), least recently used entries first.
+# Run hourly by go-cache-limit.timer (launchd on macOS). While Go is running it spares entries a
+# build may still need, then waits up to GO_CACHE_WAIT_MIN for Go to be idle to finish the job.
 set -euo pipefail
 
-go=/usr/local/go/bin/go
+for go in /usr/local/go/bin/go /usr/bin/go /opt/homebrew/bin/go; do
+  [[ -x $go ]] && break
+done
 limit_gb=${GO_CACHE_LIMIT_GB:-10}
-wait_min=${GO_CACHE_WAIT_MIN:-120}
+# Under an hour, so a waiting run doesn't swallow the next one.
+wait_min=${GO_CACHE_WAIT_MIN:-50}
+# Go refreshes an entry's mtime on use, but at most hourly. The second hour covers long builds.
+spare_min=120
 cache=$("$go" env GOCACHE)
+limit_kb=$((limit_gb * 1024 * 1024))
 
 size_kb() { { du -sk "$cache" 2>/dev/null || true; } | cut -f1; }
 busy() { pgrep -u "$(id -u)" -x 'go|golangci-lint|goreleaser|compile|link' >/dev/null; }
 
+# Prints "mtime 512-byte-blocks path" for each entry. Files can vanish while Go runs.
+entries() {
+  local format=(-c '%Y %b %n')
+  stat -c %Y / >/dev/null 2>&1 || format=(-f '%m %b %N')
+  find "$cache" -mindepth 2 -maxdepth 2 \( -name '*-a' -o -name '*-d' \) \
+    -exec stat "${format[@]}" {} + 2>/dev/null || true
+}
+
+# trim <minutes>: deletes the oldest entries until under the limit, sparing those used since then.
+# An entry can be a directory (a cached executable), hence rm -r.
+trim() {
+  local excess_kb=$(($(size_kb) - limit_kb)) cutoff=$(($(date +%s) - $1 * 60))
+  entries | sort -n | awk -v excess="$excess_kb" -v cutoff="$cutoff" '
+    $1 <= cutoff && freed < excess { freed += $2 / 2; sub(/^[^ ]+ [^ ]+ /, ""); print }
+  ' | tr '\n' '\0' | xargs -0 rm -rf --
+}
+
 [[ -d $cache ]] || { echo "no cache at $cache"; exit 0; }
 before=$(size_kb)
-if (( before <= limit_gb * 1024 * 1024 )); then
+if (( before <= limit_kb )); then
   echo "$cache is $((before / 1024)) MB, within the ${limit_gb} GB limit"
   exit 0
 fi
 
-while busy; do
-  (( wait_min-- > 0 )) || { echo "Go is still running; leaving $cache alone until the next run"; exit 0; }
+if busy; then trim "$spare_min"; fi
+while (( $(size_kb) > limit_kb )); do
+  if ! busy; then
+    trim 0
+    break
+  fi
+  (( wait_min-- > 0 )) || { echo "Go is still running; leaving recently used entries until the next run"; break; }
   sleep 60
 done
-
-"$go" clean -cache
-echo "cleared $cache: $((before / 1024)) MB before, $(( $(size_kb) / 1024 )) MB after"
+echo "trimmed $cache: $((before / 1024)) MB before, $(( $(size_kb) / 1024 )) MB after (limit ${limit_gb} GB)"
