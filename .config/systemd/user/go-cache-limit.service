@@ -1,0 +1,8 @@
+[Unit]
+Description=Clear the Go build cache when it is over its size limit
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/go-cache-limit
+Nice=10
+IOSchedulingClass=idle
