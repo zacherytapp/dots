@@ -38,3 +38,13 @@ Unless otherwise stated, when using subagents, follow these rules:
 | `haiku`  | Low    | Fast     | `high`   | Exploration, search, simple tasks         |
 | `sonnet` | Medium | Balanced | `medium` | Code generation, analysis, standard dev   |
 | `opus`   | High   | Slower   | `medium` | Architecture decisions, complex reasoning |
+
+## Choosing a Machine (T3 Code)
+
+Threads run where they are started; nothing balances them. Before you launch a thread, or a `delegate_task` with its own checkout, and the user named no machine:
+
+- Compare `machine` from `t3_environment_read` for this machine and each reachable one in `t3_environment_links`. Pick the least loaded one that suits the work; don't default to this one.
+- Linux work: prefer `bakasura` or `balberith`.
+- macOS or iOS work, and small jobs: `Naamah`.
+- These three are small, so give each one heavy job (full test gate, large build) at a time. Send further heavy jobs to `incubus` or `behemoth`, whichever is less loaded.
+- Stay on this machine when the work needs its uncommitted or unpushed files, or the project isn't set up on the other one.
