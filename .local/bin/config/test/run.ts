@@ -5,7 +5,8 @@
 //
 // The build context is the repo's tracked and untracked-but-not-ignored files,
 // streamed with tar, so the container sees what a fresh clone (plus local
-// edits) would have. Step names go to install.sh, so one step can be re-tested.
+// edits) would have, minus the wallpaper collection. Step names go to install.sh,
+// so one step can be re-tested.
 // Output goes to .local/bin/config/test/logs/<distro>[-mode].log.
 //
 //   IDEMPOTENCY=1  install twice and diff test/snapshot.sh taken after each run;
@@ -108,6 +109,13 @@ fi
 exit "$rc"
 `;
 
+// The collection is over 1 GB, and every build would cache another copy. Docker
+// ignores .dockerignore when the context is streamed, so filter it here. Keep
+// the fallback that the Noctalia config points to.
+const WALLS = ".config/walls/";
+const FALLBACK_WALL = `${WALLS}gruvbox1.png`;
+const inContext = (f: string): boolean => !f.startsWith(WALLS) || f === FALLBACK_WALL;
+
 function repoFiles(): string[] {
   const res = spawnSync(
     "git",
@@ -119,7 +127,7 @@ function repoFiles(): string[] {
   );
   if (res.status !== 0) throw new Error(`git ls-files failed: ${res.stderr}`);
   // Unstaged deletions are still listed by --cached
-  return res.stdout.split("\0").filter((f) => f && existsSync(join(REPO, f)));
+  return res.stdout.split("\0").filter((f) => f && inContext(f) && existsSync(join(REPO, f)));
 }
 
 function exitCode(child: ReturnType<typeof spawn>): Promise<number> {
