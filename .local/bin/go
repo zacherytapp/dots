@@ -7,17 +7,18 @@
 #   - defaults GOFLAGS to -trimpath, so worktrees share compiled packages (set GOFLAGS, even empty, to opt out);
 #   - defaults CGO_ENABLED to 0 in taskcore, as its Taskfile does, except for apps/desktop and
 #     the race, memory and address checkers, which need cgo;
-#   - queues the heavy commands (go test, go vet, go run of deadcode or
-#     golangci-lint) behind a machine-wide pool of slots, so only a couple run
-#     at once however many agents are working;
+#   - queues the heavy commands (go test, go vet, go run or go tool of deadcode
+#     or golangci-lint, and go build, install or fix of a ./... pattern) with
+#     agent-heavy-slot, which all agents' heavy runs on this machine share;
 #   - caps the memory of every go command and its children in a systemd scope of
 #     their own, so a runaway one is killed alone. Uncapped, it fills RAM and
-#     swap and systemd-oomd kills the whole terminal session.
+#     swap and systemd-oomd kills the whole terminal session. The scope stays in
+#     the agent's own slice, so the limits set on that slice still apply.
 #
 # Tuning (environment):
-#   AGENT_HEAVY_SLOTS   how many heavy commands may run at once (default 2; 0 disables queueing)
 #   AGENT_GOMAXPROCS    GOMAXPROCS to default to (default 4; 0 leaves it alone)
 #   AGENT_GO_MEMORY_MAX memory cap for one go command (default 16G; 0 disables the cap)
+#   agent-heavy-slot lists the ones for the queue.
 
 self=$(readlink -f "${BASH_SOURCE[0]}")
 real=
@@ -57,6 +58,11 @@ fi
 memory=${AGENT_GO_MEMORY_MAX:-16G}
 if [ "$memory" != 0 ] && [ -z "${AGENT_GO_CAPPED:-}" ]; then
   scope=(systemd-run --user --scope --quiet --collect -p "MemoryMax=$memory" -p MemorySwapMax=0 -p OOMPolicy=continue)
+  # Without this the scope lands in app.slice, outside the agent's limits. A login
+  # session has no user slice to inherit.
+  case "$(cat /proc/self/cgroup 2>/dev/null)" in
+    */user@*.service/*.slice/*) scope+=(--slice-inherit) ;;
+  esac
   # OOMPolicy=continue leaves this script alive to say why go was killed.
   # Probe first: containers and sandboxes have no user systemd, and go must still run there.
   if "${scope[@]}" true >/dev/null 2>&1 </dev/null; then
@@ -64,10 +70,6 @@ if [ "$memory" != 0 ] && [ -z "${AGENT_GO_CAPPED:-}" ]; then
     exec "${scope[@]}" -- "$self" "$@"
   fi
 fi
-
-slots=${AGENT_HEAVY_SLOTS:-2}
-[ "$slots" -gt 0 ] 2>/dev/null || exec "$real" "$@"
-[ -z "${AGENT_HEAVY_SLOT_HELD:-}" ] || exec "$real" "$@"
 
 args=("$@")
 i=0
@@ -82,29 +84,30 @@ case "${args[i]-}" in
       esac
     done
     ;;
+  tool)
+    # go tool -n only prints the tool's path.
+    for a in "${args[@]:i+1}"; do
+      case "$a" in
+        -n) break ;;
+        *deadcode* | *golangci-lint*) heavy=1 ;;
+      esac
+    done
+    ;;
+  build | install | fix)
+    for a in "${args[@]:i+1}"; do
+      case "$a" in
+        *...) heavy=1 ;;
+      esac
+    done
+    ;;
 esac
 [ "$heavy" -eq 1 ] || exec "$real" "$@"
 
-lockdir=${XDG_RUNTIME_DIR:-/tmp}/agent-heavy-slots
-mkdir -p "$lockdir" || exec "$real" "$@"
-command -v flock >/dev/null || exec "$real" "$@"
-
-export AGENT_HEAVY_SLOT_HELD=1
-busy=222
-told=0
-while :; do
-  for ((n = 1; n <= slots; n++)); do
-    flock -n -o -E "$busy" "$lockdir/slot.$n" "$real" "$@"
-    rc=$?
-    [ "$rc" -eq "$busy" ] && continue
-    if [ "$rc" -eq 137 ]; then
-      echo "go-agent-slot: go was killed, most likely for passing the $memory memory cap; look for the cause (a huge source file, a runaway test) before retrying" >&2
-    fi
-    exit "$rc"
-  done
-  if [ "$told" -eq 0 ]; then
-    echo "go-agent-slot: all $slots heavy-job slots are in use by other agents; waiting for one (this is expected, do not retry or work around it)" >&2
-    told=1
-  fi
-  sleep 1
-done
+queue=${self%/*}/agent-heavy-slot
+[ -x "$queue" ] || exec "$real" "$@"
+"$queue" "$real" "$@"
+rc=$?
+if [ "$rc" -eq 137 ]; then
+  echo "go-agent-slot: go was killed, most likely for passing the $memory memory cap; look for the cause (a huge source file, a runaway test) before retrying" >&2
+fi
+exit "$rc"

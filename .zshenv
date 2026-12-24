@@ -10,6 +10,11 @@ if [[ -n ${CLAUDECODE:-}${CODEX_THREAD_ID:-}${PI_SESSION_ID:-} ]]; then
   }
 fi
 
+# Agents' Vitest, Jest and Playwright runs take turns, however they are started.
+if [[ -n ${CLAUDECODE:-} && -r $HOME/.config/agents/node-heavy-slot.cjs && ${NODE_OPTIONS:-} != *node-heavy-slot* ]]; then
+  export NODE_OPTIONS="--require=$HOME/.config/agents/node-heavy-slot.cjs${NODE_OPTIONS:+ $NODE_OPTIONS}"
+fi
+
 export EDITOR=nvim
 export VISUAL=nvim
 export SUDO_EDITOR=nvim

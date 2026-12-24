@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Runs a heavy command (a test suite, go vet) once the machine has processors for it:
+#   agent-heavy-slot [--exec] command [args...]
+#
+# Coding agents share one processor budget, whatever they run. The go wrapper sends Go here and
+# ~/.config/agents/node-heavy-slot.cjs sends Vitest, Jest and Playwright. A run counts as 4
+# processors (the GOMAXPROCS and VITEST_MAX_WORKERS agents get). taskcore's gates have slots of
+# their own (its scripts/ci/heavy-slot.sh, shared with CI's heavy jobs on incubus): each one held
+# takes 8 processors off this budget, so agents make room for a gate and never hold one up.
+#
+# --exec replaces this process with the command, which then holds the slot itself. Use it only for
+# a command that keeps open files from its children, as Node does; otherwise a process left
+# behind would keep the slot.
+#
+# Tuning (environment):
+#   AGENT_HEAVY_CPUS    processors agents' heavy runs may use together (default three quarters)
+#   AGENT_HEAVY_SLOTS   a fixed number of runs at once instead (0 disables queueing)
+set -u
+
+replace=0
+if [ "${1-}" = --exec ]; then
+  replace=1
+  shift
+fi
+
+dir=${XDG_RUNTIME_DIR:-/tmp}/agent-heavy-slots
+if [ -n "${AGENT_HEAVY_SLOT_HELD:-}" ] || [ "${AGENT_HEAVY_SLOTS:-}" = 0 ] ||
+  ! command -v flock >/dev/null || ! mkdir -p "$dir" 2>/dev/null || [ ! -w "$dir" ]; then
+  exec "$@"
+fi
+export AGENT_HEAVY_SLOT_HELD=1
+
+run_cpus=4
+gate_cpus=8
+max_slots=32
+cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+budget=${AGENT_HEAVY_CPUS:-$((cpus * 3 / 4))}
+# Agents always get this many, or a day of gates would stop them.
+least=$((cpus >= 16 ? 2 : 1))
+gate_dir=${TASKCORE_SLOT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/taskcore/slots}
+
+# Sets allowed: how many runs may be going now.
+count_allowed() {
+  local gates=0 n fd
+  if [ -n "${AGENT_HEAVY_SLOTS:-}" ]; then
+    allowed=$AGENT_HEAVY_SLOTS
+    return
+  fi
+  for ((n = 1; n <= cpus / gate_cpus; n++)); do
+    [ -r "$gate_dir/$n.lock" ] || continue
+    exec {fd}<"$gate_dir/$n.lock"
+    flock -n -s "$fd" || gates=$((gates + 1))
+    exec {fd}<&-
+  done
+  allowed=$(((budget - gates * gate_cpus) / run_cpus))
+  [ "$allowed" -ge "$least" ] || allowed=$least
+}
+
+# Sets slot to the open lock file of a free slot, or to nothing when enough runs are going.
+take_slot() {
+  local held=0 n fd
+  slot=
+  for ((n = 1; n <= max_slots; n++)); do
+    if [ -n "$slot" ] && [ ! -e "$dir/slot.$n" ]; then break; fi
+    exec {fd}>>"$dir/slot.$n"
+    if ! flock -n "$fd"; then
+      held=$((held + 1))
+    elif [ -z "$slot" ]; then
+      slot=$fd
+      continue
+    fi
+    exec {fd}>&-
+  done
+  if [ -n "$slot" ] && [ "$held" -ge "$allowed" ]; then
+    exec {slot}>&-
+    slot=
+  fi
+}
+
+told=0
+while :; do
+  count_allowed
+  # One at a time, so two runs can't both count the same free place.
+  exec {admission}>>"$dir/admission"
+  flock "$admission"
+  take_slot
+  exec {admission}>&-
+  [ -z "$slot" ] || break
+  if [ "$told" -eq 0 ]; then
+    echo "agent-heavy-slot: other agents' tests are using this machine's share of processors; waiting for a turn (this is expected, do not retry or work around it)" >&2
+    told=1
+  fi
+  sleep 1
+done
+[ "$told" -eq 0 ] || echo "agent-heavy-slot: starting after ${SECONDS}s" >&2
+
+[ "$replace" -eq 0 ] || exec "$@"
+"$@" {slot}>&-
