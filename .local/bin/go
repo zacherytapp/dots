@@ -4,6 +4,9 @@
 # Outside an agent shell (CLAUDECODE unset) it execs the real go untouched.
 # Inside one it:
 #   - defaults GOMAXPROCS so each agent's builds and tests use a few cores, not all;
+#   - defaults GOFLAGS to -trimpath, so worktrees share compiled packages (set GOFLAGS, even empty, to opt out);
+#   - defaults CGO_ENABLED to 0 in taskcore, as its Taskfile does, except for apps/desktop and
+#     the race, memory and address checkers, which need cgo;
 #   - queues the heavy commands (go test, go vet, go run of deadcode or
 #     golangci-lint) behind a machine-wide pool of slots, so only a couple run
 #     at once however many agents are working;
@@ -35,6 +38,20 @@ fi
 procs=${AGENT_GOMAXPROCS:-4}
 if [ -z "${GOMAXPROCS:-}" ] && [ "$procs" -gt 0 ] 2>/dev/null; then
   export GOMAXPROCS=$procs
+fi
+[ -n "${GOFLAGS+set}" ] || export GOFLAGS=-trimpath
+if [ -z "${CGO_ENABLED+set}" ] && [[ ! " $* " =~ apps/desktop|" -"-?(race|msan|asan)[\ =] ]]; then
+  flags=("$@")
+  [[ ${1-} == -* ]] || flags=("${@:2}")
+  chdir=()
+  case "${flags[0]-}" in
+    -C) chdir=(-C "${flags[1]-}") ;;
+    -C=*) chdir=("${flags[0]}") ;;
+  esac
+  mod=$("$real" "${chdir[@]}" env GOMOD 2>/dev/null)
+  if grep -qxE 'module github\.com/zacherytapp/taskcore(/tools)?' "${mod:-/dev/null}" 2>/dev/null; then
+    export CGO_ENABLED=0
+  fi
 fi
 
 memory=${AGENT_GO_MEMORY_MAX:-16G}
