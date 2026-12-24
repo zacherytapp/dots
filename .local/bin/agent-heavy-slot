@@ -13,7 +13,7 @@
 # behind would keep the slot.
 #
 # Tuning (environment):
-#   AGENT_HEAVY_CPUS    processors agents' heavy runs may use together (default three quarters)
+#   AGENT_HEAVY_CPUS    processors agents' heavy runs may use together (default all of them)
 #   AGENT_HEAVY_SLOTS   a fixed number of runs at once instead (0 disables queueing)
 set -u
 
@@ -34,7 +34,7 @@ run_cpus=4
 gate_cpus=8
 max_slots=32
 cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-budget=${AGENT_HEAVY_CPUS:-$((cpus * 3 / 4))}
+budget=${AGENT_HEAVY_CPUS:-$cpus}
 # Agents always get this many, or a day of gates would stop them.
 least=$((cpus >= 16 ? 2 : 1))
 gate_dir=${TASKCORE_SLOT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/taskcore/slots}
