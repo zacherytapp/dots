@@ -45,6 +45,9 @@ path=(
 )
 export PATH
 
+# Untracked machine-specific environment for every zsh (e.g. PNPM_HOME on macOS).
+[[ -r "$HOME/.config/zsh/env.local.zsh" ]] && source "$HOME/.config/zsh/env.local.zsh"
+
 # Agent and SSH commands skip .zshrc. Load the nvm default once if the parent
 # shell didn't already select a version for Node-based tools such as Pi and Codex.
 if [[ ! -o interactive && -z ${NVM_BIN:-} && -s "$HOME/.config/nvm/nvm.sh" ]]; then

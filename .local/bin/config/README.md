@@ -200,6 +200,7 @@ the repo):
 - `~/.config/shell/local.sh`: sourced by `.profile`, `.bashrc` and `.zshrc` (`.bash_profile`
   gets it through `.profile`); POSIX sh. Move PATH lines that installers append to the rc files
   (LM Studio's `lms`, for example) here.
+- `~/.config/zsh/env.local.zsh` loads from `.zshenv` in every Zsh, including agent and SSH commands.
 - `~/.config/zsh/local.zsh` loads last in Zsh. Keep OpenCode PATH and SSH agent selection there.
   Put host-specific `IdentityFile` and `IdentityAgent` directives in `~/.ssh/config.d/`.
 - `~/.config/hypr/local/variables.lua`: loaded at the end of `config/variables.lua`, for

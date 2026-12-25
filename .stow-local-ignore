@@ -74,7 +74,7 @@ __pycache__
 ^/\.config/Code/User/(?!(settings|keybindings|mcp)\.json$|snippets(/|$)).+
 ^/\.pi/agent/models\.json
 ^/\.claude/hooks/herdr-agent-state\.sh
-^/\.config/zsh/local\.zsh
+^/\.config/zsh/(env\.)?local\.zsh
 
 # Herdr generated files and per-user installations
 ^/\.local/bin/(herdr|herdr-app|herdr-core|hc|\.herdr-.*)

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 const local = [
+  ".config/zsh/env.local.zsh",
   ".config/zsh/local.zsh",
   ".password-store/item.gpg",
   "Downloads/archive",

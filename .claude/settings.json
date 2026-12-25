@@ -157,7 +157,9 @@
     "internal-comms": "off",
     "brand-guidelines": "off",
     "theme-factory": "off",
-    "canvas-design": "off"
+    "canvas-design": "off",
+    "1password-environments": "off",
+    "1password:1password-environments": "off"
   },
   "hooks": {
     "SessionStart": [

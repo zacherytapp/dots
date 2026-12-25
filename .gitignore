@@ -113,6 +113,7 @@ __pycache__/
 /.pi/agent/models.json
 /.claude/hooks/herdr-agent-state.sh
 /.config/zsh/local.zsh
+/.config/zsh/env.local.zsh
 /.local/bin/config/cachy/pkglist.*.txt
 
 # Herdr generated files and per-user installations
