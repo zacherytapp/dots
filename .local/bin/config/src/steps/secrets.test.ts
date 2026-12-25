@@ -37,7 +37,7 @@ function setup(t: TestContext) {
         "--",
         "bash",
         "-c",
-        '[[ $DEMO == "literal \\$(false)" && ! -v OP_SERVICE_ACCOUNT_TOKEN ]] && echo started',
+        '[[ $DEMO == "literal \\$(false)" && -z ${OP_SERVICE_ACCOUNT_TOKEN+set} ]] && echo started',
       ],
       {
         encoding: "utf8",
@@ -132,7 +132,7 @@ exec "$@"
         "--",
         "bash",
         "-c",
-        '[[ $DEMO == "literal \\$(false)" && ! -v OP_SERVICE_ACCOUNT_TOKEN ]] && echo started',
+        '[[ $DEMO == "literal \\$(false)" && -z ${OP_SERVICE_ACCOUNT_TOKEN+set} ]] && echo started',
       ],
       {
         encoding: "utf8",
