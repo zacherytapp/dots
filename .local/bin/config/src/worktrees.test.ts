@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
 test("gw and gpr share a per-project directory and never reuse a colliding slug", (t) => {
-  const home = mkdtempSync(join(tmpdir(), "dots-worktrees-"));
+  const home = mkdtempSync(join(realpathSync(tmpdir()), "dots-worktrees-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const cwd = join(home, "sample app");
   const env = {
