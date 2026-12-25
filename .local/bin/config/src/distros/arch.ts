@@ -377,6 +377,7 @@ function services(ctx: Context): void {
   enableService(ctx, "tailscaled.service");
   enableService(ctx, "reflector.timer");
   sshAgentSocket(ctx);
+  goCacheTrimTimer(ctx);
   if (!isCachy(ctx)) return;
   // cachy-update's user timer (update checks + tray notifier). Linked by hand
   // because systemctl --user needs the user's session bus, which sudo lacks
@@ -401,6 +402,20 @@ function sshAgentSocket(ctx: Context): void {
   if (isLinkTo(link, SSH_AGENT_SOCKET)) return;
   ctx.user.mkdir(wants);
   ctx.user.run("ln", ["-sfn", SSH_AGENT_SOCKET, link]);
+}
+
+const GO_CACHE_TRIM = "go-cache-trim.timer";
+
+/** The stowed timer that trims the Go build cache. Linked by hand like the ssh-agent socket. */
+function goCacheTrimTimer(ctx: Context): void {
+  const units = ctx.user.path(".config", "systemd", "user");
+  const timer = join(units, GO_CACHE_TRIM);
+  if (!existsSync(timer)) return note(`no ${GO_CACHE_TRIM}; run the stow step first`);
+  const wants = join(units, "timers.target.wants");
+  const link = join(wants, GO_CACHE_TRIM);
+  if (isLinkTo(link, timer)) return;
+  ctx.user.mkdir(wants);
+  ctx.user.run("ln", ["-sfn", timer, link]);
 }
 
 function isLinkTo(path: string, target: string): boolean {
@@ -565,7 +580,7 @@ export const arch: Distro = {
         step("docker", "docker group and service", docker),
         step(
           "services",
-          "networkmanager, bluetooth, cups, tailscale, reflector, ssh-agent",
+          "networkmanager, bluetooth, cups, tailscale, reflector, ssh-agent, go cache trim",
           services,
         ),
         ...(cachy
@@ -701,6 +716,9 @@ export const arch: Distro = {
         ctx.user.path(".config", "systemd", "user", "sockets.target.wants", "ssh-agent.socket"),
         SSH_AGENT_SOCKET,
       ),
+    );
+    v.check("go cache trim timer enabled", () =>
+      existsSync(ctx.user.path(".config", "systemd", "user", "timers.target.wants", GO_CACHE_TRIM)),
     );
     v.check("in docker group", () =>
       capture("id", ["-nG", ctx.user.name]).stdout.split(/\s+/).includes("docker"),
