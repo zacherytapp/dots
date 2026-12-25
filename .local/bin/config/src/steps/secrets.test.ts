@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -157,6 +158,40 @@ exec "$@"
   assert.equal(stale.status, 0);
   assert.equal(stale.stdout, "started\n");
   assert.equal(statSync(counterFile).size, 2);
+
+  // For 15 minutes after a failure, use the stale cache without calling op again.
+  const expired = () => runWith({ WITH_SECRETS_CACHE_TTL: "1" });
+  const age = (file: string, seconds: number) => {
+    const time = new Date(Date.now() - seconds * 1000);
+    utimesSync(file, time, time);
+  };
+  const marker = join(cacheDir, ".demo.failed");
+  age(refsFile, 3600);
+  assert.equal(expired().stdout, "started\n");
+  assert.equal(statSync(counterFile).size, 2);
+
+  // After that it retries, and another failure restarts the wait.
+  age(marker, 901);
+  assert.equal(expired().stdout, "started\n");
+  assert.equal(expired().stdout, "started\n");
+  assert.equal(statSync(counterFile).size, 3);
+
+  // Editing the references retries at once.
+  age(marker, 60);
+  age(refsFile, 30);
+  assert.equal(expired().stdout, "started\n");
+  assert.equal(statSync(counterFile).size, 4);
+
+  // Without saved values there is nothing to fall back to, so every run tries op.
+  rmSync(cacheFile);
+  assert.notEqual(expired().status, 0);
+  assert.notEqual(expired().status, 0);
+  assert.equal(statSync(counterFile).size, 6);
+
+  // A successful refresh ends the wait.
+  rmSync(failFlag);
+  assert.equal(runWith().stdout, "started\n");
+  assert.equal(existsSync(marker), false);
 });
 
 test("local-keys keeps private settings out of shared JSON and restores them from private files", (t) => {
