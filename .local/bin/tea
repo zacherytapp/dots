@@ -9,6 +9,9 @@ set -euo pipefail
 
 prog=${0##*/}
 real=/usr/bin/gt
+for candidate in /opt/homebrew/bin/gt /usr/local/bin/gt; do
+  [[ -x $real ]] || real=$candidate
+done
 [[ -x $real ]] || { echo "$prog: $real not found; install gitea-cli" >&2; exit 127; }
 
 case $prog in

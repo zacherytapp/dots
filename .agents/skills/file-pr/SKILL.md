@@ -11,7 +11,7 @@ description: Creates clear pull requests on GitHub or Forgejo. Use when the user
 - Resolve the **base remote** (the repository the PR targets) and its default branch, unless the user names another base. The **head remote** is one you can push to; the two differ on a fork. Fetch the base remote, then inspect `<base-remote>/<base>..HEAD`.
 - Confirm the diff holds only the intended work. Before the branch's first push, rebase or merge the current base by project convention and squash fixup commits. Once it is pushed, only add commits: rewriting a published branch needs a force-push, which the PR skills never do.
 
-When this step creates a worktree or branch, create it with `git worktree add --no-track -b <branch> .worktrees/<name> <base>` so it doesn't track the base, then publish with `git push -u origin <branch>`.
+Check `git worktree list` and reuse the branch’s checkout. For a new worktree, create the project directory under `~/.worktrees/` and run `git worktree add --no-track -b <branch> "$HOME/.worktrees/<project>/<slug>" <base>`. Use the main repository name and a flat branch slug, e.g. `~/.worktrees/app/feat-auth`. Avoid tracking the base.
 
 ## 2. Write the title
 
@@ -54,15 +54,15 @@ Read every line of the diff and match every claim in the description against it.
 
 ## 5. Create the pull request
 
-Push with `git push -u <head-remote> HEAD` and save the reviewed body to `.tmp/pr-body.md`. The base remote's host picks the CLI: `gh` for GitHub, `gt` for Forgejo (`gh auth status --hostname <host>` or `gt auth status` shows the login).
+Push with `git push -u <head-remote> HEAD` and save the reviewed body to `.tmp/pr-body.md`. Use the base host’s MCP `create_pull_request` tool (`github` or `forgejo` as `zakk`). If unavailable or missing a required option, verify the CLI identity and use the matching fallback below. Check for an existing PR before retrying any uncertain write.
 
 ```bash
 gh pr create -R <owner>/<repo> --base <base> --head <head-owner>:<branch> \
   --title "<title>" --body-file .tmp/pr-body.md [--draft] [--reviewer <user>] [--label <name>]
-gt pr create -R <host>/<owner>/<repo> --base <base> --head <head-owner>:<branch> \
+tea pr create -R <host>/<owner>/<repo> --base <base> --head <head-owner>:<branch> \
   --title "<title>" --body-file .tmp/pr-body.md [--draft] [--reviewer <user>] [--label <name>]
 ```
 
-Without a CLI login, use `create_pull_request` on the host's MCP server (`github` or `forgejo`); with neither, ask the user to log in. Make it a draft when the user wants early feedback. Request the code owners or domain reviewers the repository names, and add labels only after confirming they exist. Delete `.tmp/pr-body.md` once the PR exists.
+Make it a draft when the user wants early feedback. Request the code owners or domain reviewers the repository names, and add labels only after confirming they exist. Delete `.tmp/pr-body.md` once the PR exists.
 
 Return the PR URL, base and head (repository and branch), and the checks run. CI, review feedback and conflicts belong to [babysit-pr](../babysit-pr/SKILL.md), which only the user can start: suggest they run `/babysit-pr` next.

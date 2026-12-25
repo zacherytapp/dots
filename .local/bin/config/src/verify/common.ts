@@ -16,7 +16,6 @@ import {
   agentLinkProblems,
   hookDoctorReport,
   isOpencodeV2,
-  missingClaudeMcpServers,
 } from "../steps/agents.ts";
 import { PNPM_GLOBALS, pnpmPackageName } from "../steps/toolchains.ts";
 import type { Context } from "../lib/context.ts";
@@ -237,9 +236,6 @@ function verifyAgentSkills(ctx: Context, v: Verifier): void {
       return list.some((p) => p.id === id && p.enabled === enabled);
     });
   }
-  const missingMcp = missingClaudeMcpServers(user.readFile(user.path(".claude.json")), user.home);
-  v.check("claude code user-scope mcp servers added", () => missingMcp.length === 0);
-  if (missingMcp.length > 0) console.log(`        missing: ${missingMcp.join(" ")}`);
   v.check("opencode plannotator plugin configured", () =>
     (user.readFile(user.path(".config", "opencode", "opencode.jsonc")) ?? "").includes(
       "@plannotator/opencode",

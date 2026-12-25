@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# T3 supplies the common servers over the SDK. Leave other user and project MCPs alone.
+set -eu
+IFS=: read -ra dirs <<<"$PATH"
+for dir in "${dirs[@]}"; do
+  bin=$dir/claude
+  if [[ -n $dir && -x $bin && ! $bin -ef $0 ]]; then
+    real=$bin
+    break
+  fi
+done
+if [[ -z ${real:-} ]]; then
+  echo "claude: install Claude Code or add it to PATH" >&2
+  exit 127
+fi
+# Check actual options so a prompt mentioning a flag never changes the configuration.
+sdk=0
+previous=
+for arg in "$@"; do
+  case "$arg" in
+    --strict-mcp-config|--bare) exec "$real" "$@" ;;
+    --input-format=stream-json) sdk=1 ;;
+    stream-json) if [[ $previous == --input-format ]]; then sdk=1; fi ;;
+  esac
+  previous=$arg
+done
+if [[ -n ${T3CODE_THREAD_ID:-} && $sdk = 1 ]]; then
+  exec "$real" "$@"
+fi
+config="$HOME/.config/agents/claude-mcp.json"
+[[ -r $config ]] || exec "$real" "$@"
+exec "$real" "$@" --mcp-config="$config"

@@ -11,7 +11,7 @@ if [[ -n ${CLAUDECODE:-}${CODEX_THREAD_ID:-}${PI_SESSION_ID:-} ]]; then
 fi
 
 # Agents' Vitest, Jest and Playwright runs take turns, however they are started.
-if [[ -n ${CLAUDECODE:-} && -r $HOME/.config/agents/node-heavy-slot.cjs && ${NODE_OPTIONS:-} != *node-heavy-slot* ]]; then
+if [[ -n ${CLAUDECODE:-}${CODEX_THREAD_ID:-}${PI_SESSION_ID:-}${T3CODE_THREAD_ID:-} && -r $HOME/.config/agents/node-heavy-slot.cjs && ${NODE_OPTIONS:-} != *node-heavy-slot* ]]; then
   export NODE_OPTIONS="--require=$HOME/.config/agents/node-heavy-slot.cjs${NODE_OPTIONS:+ $NODE_OPTIONS}"
 fi
 
@@ -35,6 +35,7 @@ setopt no_nomatch
 export PNPM_HOME="$HOME/.local/share/pnpm"
 typeset -U path
 path=(
+  "$HOME/.config/agents/bin"
   "$HOME/.juliaup/bin"
   "$HOME/.local/bin"
   "$HOME/bin"

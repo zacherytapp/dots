@@ -53,16 +53,16 @@ test("list shows open GitHub threads and failed checks, even while others are pe
 test("list groups Forgejo replies into their first comment's thread", () => {
   const { exec } = fake([
     ...FORGEJO,
-    ["gt pr view 3", json({ number: 3, author: "me", head_sha: "c9" })],
+    ["tea pr view 3", json({ number: 3, author: "me", head_sha: "c9" })],
     [
-      "gt pr review comments 3",
+      "tea pr review comments 3",
       json([
         { id: 21, path: "b.ts", line: 5, old_line: 0, author: "me", body: "reply", resolver: "" },
         { id: 20, path: "b.ts", line: 5, old_line: 0, author: "bob", body: "Why?", resolver: "" },
         { id: 30, path: "c.ts", line: 1, old_line: 0, author: "bob", body: "done", resolver: "me" },
       ]),
     ],
-    ["gt pr checks 3", json([{ name: "ci", state: "error", url: "https://ci/3" }], 1)],
+    ["tea pr checks 3", json([{ name: "ci", state: "error", url: "https://ci/3" }], 1)],
   ]);
   assert.equal(
     main(["list", "3"], exec),
@@ -93,9 +93,18 @@ test("reply answers the GitHub comment, then resolves its thread", () => {
 test("reply on Forgejo warns but succeeds when the instance can't resolve", () => {
   const { exec } = fake([
     ...FORGEJO,
-    ["gt pr view 3", json({ number: 3, author: "me", head_sha: "c9" })],
-    ["gt pr review reply 3 20", {}],
-    ["gt pr review resolve 3 20", { code: 1, stderr: "HTTP 405" }],
+    ["tea pr view 3", json({ number: 3, author: "me", head_sha: "c9" })],
+    ["tea pr review reply 3 20", {}],
+    ["tea pr review resolve 3 20", { code: 1, stderr: "HTTP 405" }],
   ]);
   assert.equal(main(["reply", "20", "3", "--body-file", bodyFile()], exec), "replied to 20");
+});
+
+test("feedback refuses reviewer credentials even when they can access the repository", () => {
+  const { exec, calls } = fake([["tea api user", json({ login: "agent_reviewer" })], ...FORGEJO]);
+  assert.throws(() => main(["list", "3"], exec), /zakk/);
+  assert.equal(
+    calls.some((c) => c.line.includes(" pr ")),
+    false,
+  );
 });

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -8,10 +8,8 @@ import {
   antigravitySkillPlan,
   antigravitySkillsDir,
   browserMcpServers,
-  claudeMcpServers,
   isOpencodeV2,
   mergedAntigravityMcpConfig,
-  missingClaudeMcpServers,
   missingSkills,
 } from "./agents.ts";
 
@@ -19,17 +17,6 @@ test("isOpencodeV2 reads both version formats", () => {
   assert.equal(isOpencodeV2("opencode v2.6.6\n"), true);
   assert.equal(isOpencodeV2("1.19.6\n"), false);
   assert.equal(isOpencodeV2(""), false);
-});
-
-test("missingClaudeMcpServers lists the servers ~/.claude.json lacks", () => {
-  const all = Object.keys(claudeMcpServers("/h"));
-  assert.deepEqual(missingClaudeMcpServers(null, "/h"), all);
-  assert.deepEqual(missingClaudeMcpServers("not json", "/h"), all);
-  const some = JSON.stringify({ mcpServers: { github: {}, forgejo: {} } });
-  assert.deepEqual(
-    missingClaudeMcpServers(some, "/h"),
-    all.filter((n) => n !== "github" && n !== "forgejo"),
-  );
 });
 
 test("missingSkills skips the repo's own skills and earlier installs, not dead links", () => {
@@ -91,7 +78,7 @@ test("antigravitySkillPlan links every live skill and drops dead links, not real
 test("antigravityMcpServers has Claude's and the browser servers, stdio with absolute paths", () => {
   const servers = antigravityMcpServers("/h");
   const expected = [
-    ...Object.keys(claudeMcpServers("/h")),
+    ...Object.keys(JSON.parse(readFileSync(".config/agents/claude-mcp.json", "utf8")).mcpServers),
     ...Object.keys(browserMcpServers("/h")),
   ];
   assert.deepEqual(Object.keys(servers).sort(), expected.sort());

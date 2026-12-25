@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # go wrapper for coding-agent shells. Installed as ~/.local/bin/go.
 #
-# Outside an agent shell (CLAUDECODE unset) it execs the real go untouched.
+# Outside an agent shell it execs the real go untouched.
 # Inside one it:
 #   - defaults GOMAXPROCS so each agent's builds and tests use a few cores, not all;
 #   - defaults GOFLAGS to -trimpath, so worktrees share compiled packages (set GOFLAGS, even empty, to opt out);
@@ -34,7 +34,7 @@ if [ -z "$real" ]; then
   exit 127
 fi
 
-[ -n "${CLAUDECODE:-}" ] || exec "$real" "$@"
+[ -n "${CLAUDECODE:-}${CODEX_THREAD_ID:-}${PI_SESSION_ID:-}${T3CODE_THREAD_ID:-}" ] || exec "$real" "$@"
 
 procs=${AGENT_GOMAXPROCS:-4}
 if [ -z "${GOMAXPROCS:-}" ] && [ "$procs" -gt 0 ] 2>/dev/null; then
@@ -56,7 +56,7 @@ if [ -z "${CGO_ENABLED+set}" ] && [[ ! " $* " =~ apps/desktop|" -"-?(race|msan|a
 fi
 
 memory=${AGENT_GO_MEMORY_MAX:-16G}
-if [ "$memory" != 0 ] && [ -z "${AGENT_GO_CAPPED:-}" ]; then
+if [ "$memory" != 0 ] && command -v systemd-run >/dev/null && [ -z "${AGENT_GO_CAPPED:-}" ]; then
   scope=(systemd-run --user --scope --quiet --collect -p "MemoryMax=$memory" -p MemorySwapMax=0 -p OOMPolicy=continue)
   # Without this the scope lands in app.slice, outside the agent's limits. A login
   # session has no user slice to inherit.
@@ -102,6 +102,16 @@ case "${args[i]-}" in
     ;;
 esac
 [ "$heavy" -eq 1 ] || exec "$real" "$@"
+
+# Keep compiler scratch and test binaries off the memory-backed system /tmp.
+# Preserve custom locations, including macOS's per-session TMPDIR.
+if [ -z "${GOTMPDIR:-}" ] && { [ -z "${TMPDIR:-}" ] || [ "$TMPDIR" = /tmp ]; }; then
+  scratch=${XDG_CACHE_HOME:-$HOME/.cache}/agent-go-tmp
+  if [[ $scratch = /* && ! -L $scratch ]] && (umask 077; mkdir -p "$scratch" 2>/dev/null) &&
+    [[ -O $scratch && -w $scratch && -x $scratch ]]; then
+    export GOTMPDIR=$scratch TMPDIR=$scratch
+  fi
+fi
 
 queue=${self%/*}/agent-heavy-slot
 [ -x "$queue" ] || exec "$real" "$@"

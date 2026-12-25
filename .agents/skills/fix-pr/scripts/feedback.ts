@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Lists a PR's open review threads and failing checks, and replies to and resolves a thread,
-// on GitHub (gh) or Forgejo (gt).
+// on GitHub (gh) or Forgejo (tea).
 
 import fs from "node:fs";
 import {
@@ -20,7 +20,7 @@ const USAGE = `usage:
   feedback.ts list [<pr>] [--remote <name>]
   feedback.ts reply <thread> --body-file <file> [<pr>] [--remote <name>]`;
 
-// gh and gt exit 1 when a check failed and 8 while checks are pending, still printing them
+// gh and tea exit 1 when a check failed and 8 while checks are pending, still printing them
 const CHECK_EXITS = [1, 8];
 
 const THREADS = `query($owner: String!, $repo: String!, $n: Int!) {
@@ -192,6 +192,7 @@ export function reply(
     cli(repo, ["api", "graphql", "-f", `id=${node}`, "-f", `query=${RESOLVE}`], exec);
     return posted.html_url;
   }
+  if (!/^\d+$/.test(thread)) throw new ExitError("expected a numeric thread id", 2);
   cliText(repo, ["pr", "review", "reply", String(number), thread, "--body-file", bodyFile], exec);
   try {
     cliText(repo, ["pr", "review", "resolve", String(number), thread], exec);

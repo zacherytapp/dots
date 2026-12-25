@@ -7,13 +7,13 @@ disable-model-invocation: true
 
 # Handoff
 
-Detect the host from the current session, never from installed binaries. In a T3 Code thread use T3 Code, in an Orca-managed session use Orca, otherwise use the running CLI. The host takes precedence over its embedded agent. Start one fresh conversation in the same workspace. Arguments only specify focus or a remote workspace.
+Use the current session’s host (T3 Code, Orca, else the running CLI) over the embedded agent. Start one fresh conversation in the same workspace. Arguments specify focus or a remote workspace.
 
 ## 1. Check the server
 
 For T3 Code and Orca, resolve a named server and workspace through the host’s linked environments. Ask if ambiguous. Skip SSH for both hosts. For other clients, skip this step unless a server was named.
 
-The work's directory on the server is known only if the user gave it, or this conversation or the project's docs state it for that server. A matching local path doesn't count. Verify it:
+Use only server paths supplied by the user, conversation or project docs. Verify linked checkouts with `git worktree list` on that server, including `~/.worktrees/<project>/<slug>`.
 
 ```bash
 ssh -o BatchMode=yes "$server" 'cd /path/on/server && pwd && git status -sb'

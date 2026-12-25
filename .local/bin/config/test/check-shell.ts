@@ -36,6 +36,7 @@ if (import.meta.main) {
           ".config/{herdr,herdr-app,hypr}/scripts/*.sh",
           ".agents/skills/**/*.sh",
           ".local/bin/*",
+          ".config/agents/bin/claude",
         ];
   checkShell(globSync(patterns).filter((path) => statSync(path).isFile()));
 }

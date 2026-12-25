@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "browse": { "command": "${HOME}/.local/bin/browse", "args": ["mcp"] },
+    "onepassword": { "command": "${HOME}/.local/bin/1pass-mcp.ts" },
+    "forgejo": { "command": "${HOME}/.local/bin/forgejo-mcp-claude" },
+    "forgejo-reviewer": { "command": "${HOME}/.local/bin/forgejo-mcp-reviewer" },
+    "github": { "command": "${HOME}/.local/bin/github-mcp-stdio" }
+  }
+}

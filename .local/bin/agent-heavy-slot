@@ -13,7 +13,7 @@
 # behind would keep the slot.
 #
 # Tuning (environment):
-#   AGENT_HEAVY_CPUS    processors agents' heavy runs may use together (default all of them)
+#   AGENT_HEAVY_CPUS    processors agents' heavy runs may use together (default half, up to 12)
 #   AGENT_HEAVY_SLOTS   a fixed number of runs at once instead (0 disables queueing)
 set -u
 
@@ -23,7 +23,7 @@ if [ "${1-}" = --exec ]; then
   shift
 fi
 
-dir=${XDG_RUNTIME_DIR:-/tmp}/agent-heavy-slots
+dir=${XDG_RUNTIME_DIR:-$HOME/.cache}/agent-heavy-slots
 if [ -n "${AGENT_HEAVY_SLOT_HELD:-}" ] || [ "${AGENT_HEAVY_SLOTS:-}" = 0 ] ||
   ! command -v flock >/dev/null || ! mkdir -p "$dir" 2>/dev/null || [ ! -w "$dir" ]; then
   exec "$@"
@@ -34,9 +34,12 @@ run_cpus=4
 gate_cpus=8
 max_slots=32
 cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-budget=${AGENT_HEAVY_CPUS:-$cpus}
+# Reserve capacity for interactive sessions and avoid swapping under concurrent builds.
+default_budget=$((cpus / 2))
+[ "$default_budget" -le 12 ] || default_budget=12
+budget=${AGENT_HEAVY_CPUS:-$default_budget}
 # Agents always get this many, or a day of gates would stop them.
-least=$((cpus >= 16 ? 2 : 1))
+least=$((budget >= 16 ? 2 : 1))
 gate_dir=${TASKCORE_SLOT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/taskcore/slots}
 
 # Sets allowed: how many runs may be going now.

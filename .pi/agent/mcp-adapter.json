@@ -20,6 +20,9 @@
       "command": "~/.local/bin/browse",
       "args": ["mcp"]
     },
+    "onepassword": {
+      "command": "~/.local/bin/1pass-mcp.ts"
+    },
     "forgejo": {
       "command": "~/.local/bin/forgejo-mcp-claude"
     },
@@ -28,7 +31,6 @@
     },
     "github": {
       "url": "https://api.githubcopilot.com/mcp/",
-      "disabled": true,
       "headers": {
         "Authorization": "!\"$HOME/.local/bin/mcp-bearer-header\" github | jq -r .Authorization"
       }

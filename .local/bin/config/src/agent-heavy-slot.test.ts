@@ -153,3 +153,65 @@ test("looking, watching and other programs don't queue", { skip }, (t) => {
   assert.equal(held(t, "playwright/cli.js", ["install", "chromium"]), false);
   assert.equal(held(t, "eslint/bin/cli.js", ["."]), false);
 });
+
+test("Go uses disk scratch for heavy agent jobs and respects custom directories", { skip }, (t) => {
+  const { home } = machine(t);
+  const bin = join(home, "tools");
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, "go"),
+    '#!/bin/sh\nprintf "%s|%s|%s" "$GOTMPDIR" "$TMPDIR" "$AGENT_HEAVY_SLOT_HELD"\n',
+    { mode: 0o755 },
+  );
+  const run = (cmd: string, extra: Record<string, string>) => {
+    const result = spawnSync(resolve(".local/bin/go"), [cmd], {
+      encoding: "utf8",
+      env: {
+        HOME: home,
+        PATH: bin + ":/usr/bin:/bin",
+        XDG_RUNTIME_DIR: home,
+        AGENT_GO_MEMORY_MAX: "0",
+        CGO_ENABLED: "0",
+        ...extra,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  assert.equal(run("test", {}), "||");
+  assert.equal(run("version", { CODEX_THREAD_ID: "id" }), "||");
+  const scratch = join(home, ".cache/agent-go-tmp");
+  for (const agent of ["CLAUDECODE", "CODEX_THREAD_ID", "PI_SESSION_ID", "T3CODE_THREAD_ID"]) {
+    assert.equal(run("test", { [agent]: "id", TMPDIR: "/tmp" }), [scratch, scratch, "1"].join("|"));
+  }
+  assert.equal(
+    run("test", { PI_SESSION_ID: "id", TMPDIR: home, GOTMPDIR: bin }),
+    [bin, home, "1"].join("|"),
+  );
+});
+
+test("standalone Claude loads one shared MCP file while the T3 SDK supplies its own", (t) => {
+  const { home } = machine(t);
+  const root = join(home, ".config/agents");
+  mkdirSync(root, { recursive: true });
+  const file = join(root, "claude-mcp.json");
+  writeFileSync(file, "{}");
+  writeFileSync(join(home, "claude"), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+  const run = (args: string[], t3: boolean) => {
+    const result = spawnSync(resolve(".config/agents/bin/claude"), args, {
+      encoding: "utf8",
+      env: {
+        HOME: home,
+        PATH: resolve(".config/agents/bin") + ":" + home + ":/bin:/usr/bin",
+        T3CODE_THREAD_ID: t3 ? "id" : "",
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split("\n");
+  };
+  const sdk = ["--input-format", "stream-json"];
+  assert.deepEqual(run(sdk, true), sdk);
+  assert.deepEqual(run(sdk, false), [...sdk, "--mcp-config=" + file]);
+  assert.deepEqual(run(["-p", "example"], true), ["-p", "example", "--mcp-config=" + file]);
+  assert.deepEqual(run(["--strict-mcp-config"], false), ["--strict-mcp-config"]);
+});

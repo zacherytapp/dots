@@ -1,5 +1,5 @@
 // Shared by the PR skill scripts: resolves the base remote's host (GitHub through gh, Forgejo
-// through gt), runs its CLI and loads the facts about a PR that the scripts need.
+// through tea or gt-reviewer), runs its CLI and loads the facts about a PR that the scripts need.
 
 import { spawnSync } from "node:child_process";
 
@@ -24,16 +24,27 @@ export class ExitError extends Error {
   }
 }
 
-export type Repo = { kind: "github" | "forgejo"; host: string; owner: string; name: string };
+export type Repo = {
+  kind: "github" | "forgejo";
+  reviewer?: boolean;
+  host: string;
+  owner: string;
+  name: string;
+};
 
 /** Host, owner and name from an SSH, scp-like or HTTPS remote URL */
-export function parseRemoteUrl(url: string): Omit<Repo, "kind"> {
+export function parseRemoteUrl(url: string): Omit<Repo, "kind" | "reviewer"> {
   const match = url
     .trim()
     .match(/^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/i);
   const parts = match?.[2].split("/") ?? [];
-  if (!match || parts.length < 2) throw new ExitError(`can't parse remote URL ${url.trim()}`, 2);
-  return { host: match[1], owner: parts.slice(0, -1).join("/"), name: parts.at(-1)! };
+  if (
+    !match ||
+    parts.length !== 2 ||
+    parts.some((part) => part === ".." || part === "." || !/^[a-z0-9_.-]+$/i.test(part))
+  )
+    throw new ExitError("can't parse remote URL", 2);
+  return { host: match[1], owner: parts[0], name: parts[1] };
 }
 
 /** The base remote: the one named, else upstream, else origin, else the only remote */
@@ -47,17 +58,15 @@ export function resolveRepo(remote: string | undefined, exec: Run = run): Repo {
   const url = exec("git", ["remote", "get-url", name]);
   if (url.code !== 0) throw new ExitError(`no git remote named ${name}`, 2);
   const repo = parseRemoteUrl(url.stdout);
-  if (exec("gh", ["auth", "status", "--hostname", repo.host]).code === 0)
-    return { kind: "github", ...repo };
-  if (
-    repo.host !== "github.com" &&
-    exec("gt", ["api", "user", "--host", `https://${repo.host}`]).code === 0
-  )
-    return { kind: "forgejo", ...repo };
-  throw new ExitError(
-    `neither gh nor gt is logged in to ${repo.host}; log in or use its MCP server`,
-    4,
-  );
+  if (repo.host === "forgejo.abyssus.me") {
+    const target: Repo = { kind: "forgejo", ...repo };
+    login(target, exec);
+    return target;
+  }
+  if (repo.host !== "github.com") throw new ExitError("unconfigured host, use its MCP server", 4);
+  if (exec("gh", ["auth", "status", "--hostname", repo.host]).code !== 0)
+    throw new ExitError("gh is not logged in, use the GitHub MCP server", 4);
+  return { kind: "github", ...repo };
 }
 
 /** Runs the host's CLI scoped to the repository; `allow` lists exit codes that still carry output */
@@ -69,7 +78,7 @@ export function cliText(
   allow: number[] = [],
 ): string {
   const scoped = repo.kind === "github" ? githubScope(repo, args) : forgejoScope(repo, args);
-  const cmd = repo.kind === "github" ? "gh" : "gt";
+  const cmd = repo.kind === "github" ? "gh" : repo.reviewer ? "gt-reviewer" : "tea";
   const r = exec(cmd, scoped, input);
   if (r.code !== 0 && !allow.includes(r.code))
     throw new ExitError(`${cmd} ${args.slice(0, 2).join(" ")}: ${(r.stderr || r.stdout).trim()}`);
@@ -91,7 +100,7 @@ export function cli<T>(
 // `gh api` takes a hostname and full paths; every other command takes the repository
 function githubScope(repo: Repo, args: string[]): string[] {
   if (args[0] === "api") return ["api", "--hostname", repo.host, ...args.slice(1)];
-  return [...args, "-R", `${repo.owner}/${repo.name}`];
+  return [...args, "-R", `${repo.host}/${repo.owner}/${repo.name}`];
 }
 
 function forgejoScope(repo: Repo, args: string[]): string[] {
@@ -103,8 +112,19 @@ export type Pr = { number: number; author: string; headSha: string };
 
 /** The PR named by number, URL or head branch, else the current branch's */
 export function loadPr(repo: Repo, pr: string | undefined, exec: Run = run): Pr {
-  const ref = pr ?? exec("git", ["branch", "--show-current"]).stdout.trim();
+  let ref = pr ?? exec("git", ["branch", "--show-current"]).stdout.trim();
   if (!ref) throw new ExitError("detached HEAD; name the PR", 2);
+  // A CLI can interpret a URL as a new target even when -R is present.
+  const prefix = `https://${repo.host}/${repo.owner}/${repo.name}/${repo.kind === "github" ? "pull" : "pulls"}/`;
+  if (ref.startsWith(prefix) && /^\d+$/.test(ref.slice(prefix.length)))
+    ref = ref.slice(prefix.length);
+  if (
+    ref.startsWith("-") ||
+    ref.includes("://") ||
+    ref.startsWith("//") ||
+    (ref.includes("#") && !/^#\d+$/.test(ref))
+  )
+    throw new ExitError("invalid or cross-repository PR reference", 2);
   if (repo.kind === "github") {
     const view = cli<{ number: number; author: { login: string }; headRefOid: string }>(
       repo,
@@ -122,7 +142,14 @@ export function loadPr(repo: Repo, pr: string | undefined, exec: Run = run): Pr 
 }
 
 export function login(repo: Repo, exec: Run = run): string {
-  return cli<{ login: string }>(repo, ["api", "user"], exec).login;
+  if (repo.kind === "github") return cli<{ login: string }>(repo, ["api", "user"], exec).login;
+  const expected = repo.reviewer ? "agent_reviewer" : "zakk";
+  try {
+    if (cli<{ login: string }>(repo, ["api", "user"], exec).login === expected) return expected;
+  } catch {
+    // An invalid response must also stop the operation without printing account data.
+  }
+  throw new ExitError(`could not verify Forgejo identity ${expected}`, 4);
 }
 
 /** `--name value` options and positional arguments */

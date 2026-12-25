@@ -23,6 +23,9 @@ export default function (pi: ExtensionAPI) {
       .some((entry) => entry.type === "message");
     if ((event.reason === "startup" || event.reason === "new") && !hasConversation && !explicit) {
       try {
+        // A fixed default takes precedence over an older interactive selection.
+        const settings = JSON.parse(readFileSync(join(getAgentDir(), "settings.json"), "utf8"));
+        if (settings.defaultModel) return;
         const saved = JSON.parse(readFileSync(path, "utf8"));
         if (typeof saved.provider === "string" && typeof saved.id === "string") {
           const model = ctx.modelRegistry.find(saved.provider, saved.id);

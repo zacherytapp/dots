@@ -6,12 +6,12 @@ char-budget: 7800
 
 # Review code
 
-Approve changes that improve code health and follow project conventions, even if you'd write them differently. Zero findings is valid. **Project docs override this skill where they differ.** Read [REFERENCE.md](REFERENCE.md) for sizing, descriptions, dependencies and disputes.
+Approve changes that improve code health and follow project conventions, even if you'd write them differently. Zero findings is valid. Follow project review standards and global account rules. Read [REFERENCE.md](REFERENCE.md) for sizing, descriptions, dependencies and disputes.
 
 ## 1. Set the scope
 
 - Read the task, issue or PR, project standards and verification evidence.
-- On a PR, check the target host for a dedicated reviewer account (e.g. `forgejo_reviewer` MCP). Use it for review history and posting when configured. Otherwise use an authorized non-author account.
+- Prefer MCP. On Forgejo use `forgejo` as `zakk` for ordinary reads and `forgejo-reviewer` (tool prefix `forgejo_reviewer`) as `agent_reviewer` for review history, inline review comments, approvals and change requests. Verify identity before posting. If the reviewer is unavailable or is the author, report privately. On GitHub use `github` with an authorized non-author account.
 - Review `git diff <base>...HEAD` from the caller's fixed point, else the last reviewed commit, else the merge-base with the target branch. Include uncommitted changes only when requested.
 - For re-reviews, load the previous report, check each blocker and review only new commits. If the prior SHA is no longer in history, review in full.
 
@@ -44,7 +44,7 @@ Use `## Code review: <branch>`, then `Reviewed <base>...<head-sha>`. For `Re-rev
 
 For a private or reply-only review, return the report here and stop. Otherwise submit one **formal PR review** under the selected account, pinned to the reviewed SHA, with inline findings on changed lines. Return the URL. If the head moved, review new commits first. If no PR or formal verdict is available, give the full report in this thread and ask where to post it. Never substitute a comment.
 
-Use the host's review tools or, when the CLI uses the selected account, `$REVIEW` (this skill's `scripts/review.ts`, Node 24+, GitHub `gh` or Forgejo `gt`):
+If MCP lacks the required capability or is unavailable, use `$REVIEW` (this skill’s `scripts/review.ts`, Node 24+, GitHub `gh` or Forgejo `tea` and `gt-reviewer`). Verify an uncertain submission before retrying.
 
 ```bash
 node $REVIEW last [<pr>]
@@ -52,4 +52,4 @@ node $REVIEW post [<pr>] --event request-changes|approve --body-file .tmp/review
   --comments-file .tmp/review-comments.json
 ```
 
-Use `[{"path":"file","line":1,"body":"finding"}]` for inline comments. Delete both temporary files afterwards. Exit 4 means missing CLI login, 6 means the head moved. Never run `post` as the PR author because it downgrades the verdict to a comment.
+Use `[{"path":"file","line":1,"body":"finding"}]` for inline comments. Delete both temporary files afterwards. Exit 4 means unavailable or invalid identity or host. Exit 6 means the head moved.

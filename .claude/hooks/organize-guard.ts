@@ -2,7 +2,7 @@
 /**
  * PreToolUse guard that keeps Claude's loose files out of project roots.
  *
- * Applies only to projects under ~/projects or ~/Projects, excluding the
+ * Applies only to projects under ~/projects, ~/Projects or ~/.worktrees, excluding the
  * dotfiles repo. For a Write that would *create* a new file:
  *
  *  - directly in a project root, with a doc/script/scratch-looking name, the
@@ -49,7 +49,7 @@ const HOME = homedir();
 /** Git-ignored scratch directory at each project root. */
 const SCRATCH = ".tmp";
 export const DEFAULT_OPTIONS: GuardOptions = {
-  bases: [join(HOME, "projects"), join(HOME, "Projects")],
+  bases: [join(HOME, "projects"), join(HOME, "Projects"), join(HOME, ".worktrees")],
   excluded: [join(HOME, "projects", "dots"), join(HOME, "Projects", "dots")],
   systemTmp: [...new Set(["/tmp", "/var/tmp", tmpdir()])],
   scratchpads: process.env.CLAUDE_SCRATCHPAD ? [process.env.CLAUDE_SCRATCHPAD] : [],

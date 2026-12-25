@@ -5,7 +5,7 @@
 //   agents       plannotator (binary), pi and the pi packages in .pi/agent/settings.json,
 //                opencode, codex, then Plannotator's skills for each
 //                harness, Antigravity included (see installAgentSkills), the MCP
-//                servers for Claude Code (see claudeMcpServers) and Antigravity
+//                servers for Claude Code (stowed) and Antigravity
 //                (see antigravityMcpServers), then a check that the stowed skills,
 //                rules and TypeScript hooks are linked and that hook-doctor finds
 //                everything the hooks need
@@ -263,12 +263,8 @@ function installClaudePlugins(ctx: Context): void {
   });
 }
 
-// MCP servers. opencode (.config/opencode/opencode.jsonc) and pi
-// (.pi/agent/mcp-adapter.json) get theirs from stowed files; Claude Code keeps
-// user-scope servers in ~/.claude.json, which isn't stowed, so they're added
-// with `claude mcp add-json`; Antigravity's ~/.gemini/config/mcp_config.json
-// isn't stowed either (see antigravityMcpServers). Keep the four lists in step. Tokens come from
-// with-secrets through the two wrappers, never from this file.
+// Standalone Claude loads the stowed MCP file through its PATH launcher. T3 supplies
+// its own SDK servers. Antigravity needs absolute paths in a machine-local file.
 
 /**
  * The browser MCP servers, run from their pnpm global binaries (see
@@ -292,61 +288,21 @@ export function browserMcpServers(home: string): Record<string, object> {
   };
 }
 
-/** Claude Code's user-scope MCP servers, as `claude mcp add-json` takes them. */
-export function claudeMcpServers(home: string): Record<string, object> {
-  const bin = (name: string) => join(home, ".local", "bin", name);
-  const bearer = (name: string) => `${bin("mcp-bearer-header")} ${name}`;
-  return {
-    browse: { type: "stdio", command: bin("browse"), args: ["mcp"] },
-    forgejo: { type: "stdio", command: bin("forgejo-mcp-claude") },
-    // the same server as agent_reviewer, for reviews
-    "forgejo-reviewer": { type: "stdio", command: bin("forgejo-mcp-reviewer") },
-    github: {
-      type: "http",
-      url: "https://api.githubcopilot.com/mcp/",
-      headersHelper: bearer("github"),
-    },
-  };
-}
-
-/** The servers in `claudeMcpServers` that ~/.claude.json (its text) doesn't list at user scope. */
-export function missingClaudeMcpServers(claudeJson: string | null, home: string): string[] {
-  let present: Record<string, unknown> = {};
-  try {
-    present =
-      (JSON.parse(claudeJson ?? "{}") as { mcpServers?: Record<string, unknown> }).mcpServers ?? {};
-  } catch {
-    // unreadable: add them all and let `claude mcp add-json` report the problem
-  }
-  return Object.keys(claudeMcpServers(home)).filter((name) => !(name in present));
-}
-
-function installClaudeMcpServers(ctx: Context): void {
-  const { user } = ctx;
-  const servers = claudeMcpServers(user.home);
-  const missing = missingClaudeMcpServers(user.readFile(user.path(".claude.json")), user.home);
-  if (missing.length === 0)
-    return note(`claude mcp servers already added: ${Object.keys(servers).join(" ")}`);
-  const claude = user.path(".local", "bin", "claude");
-  for (const name of missing) {
-    user.run(claude, ["mcp", "add-json", "--scope", "user", name, JSON.stringify(servers[name])]);
-  }
-}
-
 /**
- * Antigravity's servers: claudeMcpServers plus browserMcpServers, since it has
- * no per-project servers. It has no headersHelper, so github runs its official stdio server
- * through a with-secrets wrapper instead of the hosted HTTP endpoint, and it
- * doesn't expand ~, so every path is absolute.
+ * Antigravity also needs the two browser servers and absolute command paths.
  */
 export function antigravityMcpServers(home: string): Record<string, object> {
   const bin = (name: string) => join(home, ".local", "bin", name);
   const servers: Record<string, object> = {};
-  const all = { ...claudeMcpServers(home), ...browserMcpServers(home) };
+  const all = browserMcpServers(home);
   for (const [name, def] of Object.entries(all)) {
     const { type, ...rest } = def as { type: string };
     if (type === "stdio") servers[name] = rest;
   }
+  servers.browse = { command: bin("browse"), args: ["mcp"] };
+  servers.onepassword = { command: bin("1pass-mcp.ts") };
+  servers.forgejo = { command: bin("forgejo-mcp-claude") };
+  servers["forgejo-reviewer"] = { command: bin("forgejo-mcp-reviewer") };
   servers.github = { command: bin("github-mcp-stdio") };
   return servers;
 }
@@ -483,6 +439,8 @@ export function agentLinkProblems(repoDir: string, home: string): LinkProblem[] 
     }
   };
 
+  expect(".config/agents/bin/claude");
+  expect(".config/agents/claude-mcp.json");
   expect(".claude/settings.json");
   expect(".claude/hooks/lib/hook-io.ts");
   expect(".claude/hooks/patterns/secrets.json");
@@ -537,7 +495,6 @@ export function installAgents(ctx: Context, opts: { opencode: boolean }): void {
   if (opts.opencode) installOpencode(ctx);
   installCodex(ctx);
   installAgentSkills(ctx);
-  installClaudeMcpServers(ctx);
   if (ctx.user.which("antigravity")) installAntigravityMcpServers(ctx);
 
   const problems = agentLinkProblems(ctx.repoDir, ctx.user.home);

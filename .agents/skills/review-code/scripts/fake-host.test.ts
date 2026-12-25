@@ -32,9 +32,9 @@ export const GITHUB: Rule[] = [
 ];
 
 export const FORGEJO: Rule[] = [
-  ["git remote get-url upstream", { stdout: "ssh://git@code.example.com:2222/team/app.git\n" }],
+  ["git remote get-url upstream", { stdout: "ssh://git@forgejo.abyssus.me:2222/team/app.git\n" }],
   ["git remote", { stdout: "origin\nupstream\n" }],
-  ["gh auth status", { code: 1 }],
-  ["gt api user", json({ login: "me" })],
+  ["tea api user", json({ login: "zakk" })],
+  ["gt-reviewer api user", json({ login: "agent_reviewer" })],
   ["git branch --show-current", { stdout: "feature\n" }],
 ];

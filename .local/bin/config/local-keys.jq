@@ -16,12 +16,13 @@ def split_settings:
         + ((.hooks // {} | groups(orca)) | if length > 0 then {hooks: .} else {} end))
     }
   elif $path == ".pi/agent/settings.json" then
-    {shared: ({packages, skills} | with_entries(select(.value != null))),
-     private: del(.packages, .skills)}
+    {shared: ({packages, skills, defaultModel, defaultThinkingLevel} | with_entries(select(.value != null))),
+     private: del(.packages, .skills, .defaultModel, .defaultThinkingLevel)}
   else {shared: ., private: {}} end;
 
 def restore($saved):
-  if $path == ".claude/settings.json" and $saved.hooks then
+  if $path == ".pi/agent/settings.json" then $saved + .
+  elif $path == ".claude/settings.json" and $saved.hooks then
     . + ($saved | del(.hooks))
     | reduce ($saved.hooks | to_entries[]) as $event (.;
         .hooks[$event.key] = (((.hooks[$event.key] // []) | map(select(orca | not))) + $event.value))

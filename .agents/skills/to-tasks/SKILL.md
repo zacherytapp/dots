@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Break a plan, spec, PRD, or conversation into small, verifiable tasks with explicit acceptance criteria. Every task should be small enough to implement, test, and verify in a single focused session.
 
-Before starting, pick the target: the issue tracker the project's instructions designate (GitHub, Forgejo, Jira, beads and so on), else files under `docs/tasks/<feature>/`. If the designated tracker can't be reached (no CLI login or MCP server), stop and ask; don't fall back to files.
+Before starting, pick the target: the issue tracker the project's instructions designate (GitHub, Forgejo, Jira, beads and so on), else files under `docs/tasks/<feature>/`. Prefer the tracker’s MCP (`github` or `forgejo` as `zakk`). Use an authenticated CLI (`gh` or `tea`) for missing operations or an unavailable MCP. If the designated tracker is unreachable, stop and ask before changing targets.
 
 ## Process
 
@@ -84,7 +84,7 @@ When multiple agents or sessions are available:
 - All tasks are XL-sized
 - No checkpoints between tasks
 
-# Templates
+## Templates
 
 <plan-template>
 

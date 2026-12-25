@@ -172,7 +172,11 @@ test("local-keys keeps private settings out of shared JSON and restores them fro
     });
   for (const [path, shared, local] of [
     [".claude/settings.json", { permissions: {} }, { autoMode: true }],
-    [".pi/agent/settings.json", { skills: [], packages: [] }, { model: "fixture" }],
+    [
+      ".pi/agent/settings.json",
+      { skills: [], packages: [], defaultModel: "gpt-6.2-astra", defaultThinkingLevel: "medium" },
+      { defaultProvider: "openai", deviceId: "fixture" },
+    ],
   ] as const) {
     const settings = { ...shared, ...local };
     const clean = filter("clean", path, JSON.stringify(settings));
@@ -182,4 +186,50 @@ test("local-keys keeps private settings out of shared JSON and restores them fro
   const dir = join(cwd, ".git/local-keys");
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   for (const file of readdirSync(dir)) assert.equal(statSync(join(dir, file)).mode & 0o777, 0o600);
+});
+
+test("1pass MCP does no startup lookups and never returns profile data or accepts commands", (t) => {
+  const root = sandbox(t);
+  const bin = join(root, ".local/bin");
+  mkdirSync(bin, { recursive: true });
+  const calls = join(root, "calls");
+  writeFileSync(
+    join(bin, "with-secrets"),
+    `#!/bin/sh
+echo sensitive
+echo sensitive >&2
+echo x >> "$HOME/calls"
+test "$*" = "demo -- /usr/bin/true"
+`,
+    { mode: 0o700 },
+  );
+  const call = (args: object) => ({
+    method: "tools/call",
+    params: { name: "prepare_environment", arguments: args },
+  });
+  const messages = [
+    { method: "initialize" },
+    { method: "tools/list" },
+    call({ profile: "../demo" }),
+    call({ profile: "demo", command: "echo" }),
+    call({ profile: "demo" }),
+  ];
+  const result = spawnSync(process.execPath, [resolve(".local/bin/1pass-mcp.ts")], {
+    encoding: "utf8",
+    env: { HOME: root, PATH: "/usr/bin:/bin" },
+    input:
+      messages.map((msg, id) => JSON.stringify({ jsonrpc: "2.0", id, ...msg })).join("\n") + "\n",
+  });
+  assert.equal(result.status, 0);
+  assert.doesNotMatch(result.stdout + result.stderr, /sensitive/);
+  const replies = result.stdout
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).result);
+  assert.equal(replies[1].tools[0].name, "prepare_environment");
+  assert.deepEqual(
+    replies.slice(2).map((r) => r.isError),
+    [true, true, false],
+  );
+  assert.equal(statSync(calls).size, 2);
 });

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Finds the commit your last review of a PR covered, and posts a review with inline comments,
-// on GitHub (gh) or Forgejo (gt).
+// on GitHub (gh) or Forgejo (gt-reviewer).
 
 import fs from "node:fs";
 import os from "node:os";
@@ -53,7 +53,8 @@ function submittedReviewCommits(repo: Repo, number: number, you: string, exec: R
  */
 export function lastReviewed(repo: Repo, pr: string | undefined, exec: Run = run): string {
   const { number } = loadPr(repo, pr, exec);
-  const sha = submittedReviewCommits(repo, number, login(repo, exec), exec).at(-1);
+  const reviewer = { ...repo, reviewer: true };
+  const sha = submittedReviewCommits(reviewer, number, login(reviewer, exec), exec).at(-1);
   if (!sha) return "";
   if (exec("git", ["merge-base", "--is-ancestor", sha, "HEAD"]).code !== 0) {
     console.error(`${sha} is not in HEAD's history (rewritten or not fetched); review in full`);
@@ -76,7 +77,7 @@ export function post(
   exec: Run = run,
 ): string {
   if (!(options.event in EVENTS)) throw new ExitError(`unknown --event ${options.event}`, 2);
-  let event = options.event as keyof typeof EVENTS;
+  const event = options.event as keyof typeof EVENTS;
   const body = fs.readFileSync(options.bodyFile, "utf8");
   const comments = options.commentsFile
     ? (JSON.parse(fs.readFileSync(options.commentsFile, "utf8")) as Comment[])
@@ -85,11 +86,9 @@ export function post(
   const head = exec("git", ["rev-parse", "HEAD"]).stdout.trim();
   if (head !== target.headSha)
     throw new ExitError(`PR head is ${target.headSha}, but HEAD is ${head}; review again`, 6);
-  // Both hosts refuse an approval or change request on your own PR
-  if (event !== "comment" && target.author === login(repo, exec)) {
-    console.error(`your own PR: posting as a comment; the body states the verdict`);
-    event = "comment";
-  }
+  const reviewer = { ...repo, reviewer: true };
+  if (target.author === login(reviewer, exec))
+    throw new ExitError("cannot submit a review as the PR author", 4);
 
   if (repo.kind === "github") {
     const review = cli<{ html_url: string }>(
@@ -127,7 +126,7 @@ export function post(
       fs.writeFileSync(file, JSON.stringify(positioned));
       args.push("--comments-file", file);
     }
-    cliText(repo, args, exec);
+    cliText(reviewer, args, exec);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

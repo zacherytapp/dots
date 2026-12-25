@@ -29,6 +29,10 @@
         "type": "local",
         "command": ["{env:HOME}/.local/bin/browse", "mcp"]
       },
+      "onepassword": {
+        "type": "local",
+        "command": ["{env:HOME}/.local/bin/1pass-mcp.ts"]
+      },
       "forgejo": {
         "type": "local",
         "command": ["{env:HOME}/.local/bin/forgejo-mcp-claude"]

@@ -12,7 +12,8 @@ If the work has no tasks yet, read and follow [to-tasks](../to-tasks/SKILL.md) t
 
 ## Orchestration
 
-- Optionally run an exploration subagent first for anything the spec or tickets need explored, so implementation subagents can focus on building. Create the integration worktree.
+- Optionally run an exploration subagent first for anything the spec or tickets need explored, so implementation subagents can focus on building.
+- Check `git worktree list` and reuse the integration checkout when present. Place new manually managed worktrees in `~/.worktrees/<project>/<slug>`, e.g. `~/.worktrees/app/feat-auth`. Give each worker the exact checkout path. Respect repository restrictions on branching.
 - Give each slice to an implementation subagent that starts with a fresh context window. Run them in the background, in parallel wherever slices don't depend on each other.
 - Each subagent runs the steps below for its slice, commit included, and follows the rules after them.
 - **Verify end to end** once all slices are integrated. Have a fresh subagent run the changed workflow and try to break it with unusual or oversized inputs, cancellation, repeated actions, resume, noninteractive mode or disabled flags as applicable. Have it report what it tried and what happened. Fix any regressions and rerun the failing cases.

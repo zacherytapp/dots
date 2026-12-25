@@ -31,11 +31,19 @@ Safety checks deny these forms even when they are harmless:
 - Don't build arrays with zsh `${(f)"$(…)"}`, or nest a subshell in a substitution like `$(a || (cd b && c))`. Pipe to `xargs`, or run a separate command first.
 - Use absolute paths instead of `cd` into a wildcard or `cd -`.
 
-## File Organization
+## Projects and worktrees
 
-- `.tmp/`: scratch work, debug or one-off test scripts, logs, command output (git-ignored)
-- `.worktrees/`: work trees should go in a root-level folder
-- `docs/`: notes, plans, reports, specs, write-ups
+- Keep existing documentation in place. Follow the project's layout. For new material use root `AGENTS.md` for project instructions, `docs/` for durable notes, plans and specs, `docs/agents/` for agent references, `scripts/` for reusable helpers and the checkout's ignored `.tmp/` for scratch files, logs and command output.
+- Run `git worktree list --porcelain` first. Reuse the branch's checkout when available. Create new worktrees under `~/.worktrees/<project>/<slug>` (for example `~/.worktrees/app/feat-auth`). Use the main repository's name and a single safe directory name for the branch. Check for collisions. Keep the same layout when starting inside a linked checkout.
+- For example, run `mkdir -p "$HOME/.worktrees/app"` and `git worktree add --no-track -b feat/auth "$HOME/.worktrees/app/feat-auth" origin/main` after verifying the base. Give workers the absolute path. Bind managed sessions to an existing checkout where supported. Leave live, locked or tool-managed checkouts in place. Move inactive ones with `git worktree move` and verify HEAD and status afterward.
+- Work directly on `main` in `dots`. Clean up only your own scratch files and finished clean worktrees.
+
+## Forge accounts and credentials
+
+- Match the base remote. Prefer the host's MCP for supported operations. Use the CLI if MCP is unavailable, lacks a required option or the user asks. Check the result of an uncertain write before retrying.
+- On every Forgejo project use `forgejo-reviewer` (tool namespace `forgejo_reviewer`) as `agent_reviewer` for review comments, change requests and approvals. Use `forgejo` as `zakk` for everything else, including issues, PR creation, author replies, CI and merges. CLI fallbacks are `gt-reviewer` and `tea` respectively. Verify the login with `get_my_user_info` or the matching CLI's `api user` before writing. Stop on a mismatch or missing permission. Never approve as the author or bypass branch protections.
+- Use `github` or its fallback `gh` as `zacherytapp` for GitHub. Run local commands under the signed-in device user. Keep reviewer credentials out of ordinary commands.
+- Existing MCP and CLI launchers already load their own credentials. For other keys use `onepassword` → `prepare_environment` once per needed named profile, then `with-secrets <profile> -- <command>` for scoped injection. Reuse the private four-hour cache. Prefer 1Password references in `~/.config/with-secrets/` and retain device-local overrides. Avoid vault enumeration, repeated lookups and retry loops. On rate limits wait for the reset. Never put values in chat, logs, command arguments, shared configuration or files in the repo.
 
 ## Subagent Model Selection
 
@@ -51,8 +59,8 @@ Unless otherwise stated, when using subagents, follow these rules:
 
 T3's `ci_logs` and `ci_rerun` don't support Forgejo and always fail there. In a Forgejo repository, don't call them, even where T3's own instructions say to. They work on GitHub.
 
-- Logs: use the project's own CI script if it has one (taskcore: `scripts/ci/watch.sh <head sha>`). Otherwise find the job with the `forgejo` MCP tools `list_workflow_runs` and `list_action_run_jobs`, then read it with `get_action_job_logs`.
-- Re-run a finished job, only when a re-run is wanted: `tea api -X POST repos/<owner>/<repo>/actions/jobs/<job id>/rerun` (Forgejo 17 or later).
+- Logs: prefer the `forgejo` MCP tools `list_workflow_runs` and `list_action_run_jobs`, then read it with `get_action_job_logs`. If unavailable, use the project CI script when present.
+- Re-run a finished job, only when a re-run is wanted and MCP lacks the operation: `tea api -X POST repos/<owner>/<repo>/actions/jobs/<job id>/rerun` (Forgejo 17 or later).
 - Remove this section once T3 ships [t3code#49349](https://github.com/pingdotgg/t3code/pull/49349) on every machine.
 
 ## Choosing a Machine (T3 Code)
