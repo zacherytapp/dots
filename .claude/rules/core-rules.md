@@ -39,6 +39,14 @@ Unless otherwise stated, when using subagents, follow these rules:
 | `sonnet` | Medium | Balanced | `medium` | Code generation, analysis, standard dev   |
 | `opus`   | High   | Slower   | `medium` | Architecture decisions, complex reasoning |
 
+## CI Logs on Forgejo (T3 Code)
+
+T3's `ci_logs` and `ci_rerun` don't support Forgejo and always fail there. In a Forgejo repository, don't call them, even where T3's own instructions say to. They work on GitHub.
+
+- Logs: use the project's own CI script if it has one (taskcore: `scripts/ci/watch.sh <head sha>`). Otherwise find the job with the `forgejo` MCP tools `list_workflow_runs` and `list_action_run_jobs`, then read it with `get_action_job_logs`.
+- Re-run a finished job, only when a re-run is wanted: `tea api -X POST repos/<owner>/<repo>/actions/jobs/<job id>/rerun` (Forgejo 17 or later).
+- Remove this section once T3 ships [t3code#49349](https://github.com/pingdotgg/t3code/pull/49349) on every machine.
+
 ## Choosing a Machine (T3 Code)
 
 Threads run where they are started; nothing balances them. Before you launch a thread, or a `delegate_task` with its own checkout, and the user named no machine:
