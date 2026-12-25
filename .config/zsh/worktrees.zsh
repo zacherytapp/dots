@@ -1,6 +1,5 @@
 # git worktree helpers, ported from folke/dot's config/fish/conf.d/git.fish.
-# Worktrees go in $GIT_WORKTREES_ROOT/<repo>-<branch>, apart from the
-# .claude/worktrees/ ones Claude Code manages.
+# New checkouts use ~/.worktrees/<project>/<slug>.
 #
 #   gw <branch>  cd into the branch's worktree, creating it (and the branch) if needed
 #   gpr <pr>     check out a GitHub PR in its own worktree and cd there
@@ -10,7 +9,7 @@
 #
 # Never name a local `path` in here: zsh ties it to $PATH.
 
-: ${GIT_WORKTREES_ROOT:=${XDG_PROJECTS_DIR:-$HOME/Projects}/git-worktrees}
+: ${GIT_WORKTREES_ROOT:=$HOME/.worktrees}
 
 # oh-my-zsh's git plugin aliases gpr to `git pull --rebase`, and an alias
 # would win over the function
@@ -27,24 +26,38 @@ function _gw_list {
 }
 
 function _gw_main {
-  local -a wts
-  wts=(${(f)"$(_gw_list)"}) && (( $#wts )) || return 1
-  print -r -- $wts[1]
+  local main
+  main=$(_gw_list | sed -n '1p')
+  [[ -n $main ]] || return 1
+  print -r -- $main
 }
 
 function gw {
   (( $# )) || { gwm; return }
   local branch=$1 main dir
   main=$(_gw_main) || return
-  dir=$GIT_WORKTREES_ROOT/${main:t}-${branch//\//_}
-  if [[ ! -d $dir ]]; then
-    mkdir -p $GIT_WORKTREES_ROOT || return
+  git check-ref-format --branch "$branch" >/dev/null || return
+  local existing
+  existing=$(git worktree list --porcelain | awk -v ref="refs/heads/$branch" '
+    /^worktree / { dir = substr($0, 10) }
+    $0 == "branch " ref { print dir }
+  ') || return
+  if [[ -n $existing ]]; then
+    cd -- "$existing"
+    return
+  fi
+  dir=$GIT_WORKTREES_ROOT/${main:t}/${branch//\//-}
+  if [[ -e $dir || -L $dir ]]; then
+    print -u2 "worktree path already in use: $dir"
+    return 1
+  else
+    mkdir -p -- "${dir:h}" || return
     # an existing local branch, or a remote one that git will track (DWIM)
     if git show-ref --verify --quiet refs/heads/$branch ||
       [[ -n $(git for-each-ref --format=x "refs/remotes/*/$branch") ]]; then
       git worktree add $dir $branch || return
     else
-      git worktree add -b $branch $dir || return
+      git worktree add --no-track -b $branch $dir || return
     fi
   fi
   cd $dir
@@ -54,10 +67,13 @@ function gpr {
   (( $# )) || { print -u2 "usage: gpr <pr>"; return 1 }
   local pr=$1 main branch dir
   main=$(_gw_main) || return
+  [[ $pr == <-> ]] || { print -u2 "expected a PR number"; return 1 }
   branch=$(gh pr view $pr --json headRefName --jq .headRefName) || return
-  dir=$GIT_WORKTREES_ROOT/${main:t}-$pr-${branch//\//_}
-  if [[ ! -d $dir ]]; then
-    mkdir -p $GIT_WORKTREES_ROOT || return
+  dir=$GIT_WORKTREES_ROOT/${main:t}/pr-$pr-${branch//\//-}
+  if [[ -e $dir || -L $dir ]]; then
+    _gw_list | grep -Fxq -- "$dir" || { print -u2 "worktree path already in use: $dir"; return 1 }
+  else
+    mkdir -p -- "${dir:h}" || return
     git worktree add --detach $dir || return
     if ! (cd $dir && gh pr checkout $pr); then
       git worktree remove --force $dir
