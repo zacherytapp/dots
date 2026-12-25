@@ -145,6 +145,9 @@ test("independent child/session managers cannot control each other’s jobs", as
 test("terminal controls are stripped without corrupting Unicode or newlines", () => {
   assert.equal(cleanOutput("\u001b[31mhello 世界\u001b[0m\n\u0007"), "hello 世界\n");
   assert.equal(cleanOutput("\u001b]0;untrusted title\u0007safe"), "safe");
+  assert.equal(cleanOutput("\u001b]8;;https://example.com\u001b\\link\u001b]8;;\u001b\\"), "link");
+  assert.equal(cleanOutput("\u009d0;untrusted title\u009csafe"), "safe");
+  assert.match(cleanOutput("\u001b]0;unterminated\nkept\u0007"), /\nkept$/);
 });
 
 test("shutdown stops concurrent running tasks", async (t) => {

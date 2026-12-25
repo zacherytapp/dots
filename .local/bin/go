@@ -24,7 +24,7 @@ self=$(readlink -f "${BASH_SOURCE[0]}")
 real=
 IFS=: read -ra dirs <<<"$PATH"
 for d in "${dirs[@]}"; do
-  [ -n "$d" ] && [ -x "$d/go" ] || continue
+  if [ -z "$d" ] || [ ! -x "$d/go" ]; then continue; fi
   [ "$(readlink -f "$d/go")" = "$self" ] && continue
   real=$d/go
   break
