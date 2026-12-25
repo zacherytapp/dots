@@ -35,6 +35,7 @@ If the head moved, reload and validate again. Wait for any merge queue, then rel
 
 - **Remote branch:** when it could not be deleted, leave it and report why.
 - **Local branch:** delete only when its tip equals `HEAD_SHA`, it tracks the PR's head branch, and no worktree has it checked out. Otherwise leave it and report why.
+- **Temporary artifacts:** remove only disposable files created for this PR, such as scratch files, one-off debug logs and test binaries. Keep session data, regular logs and anything of uncertain value.
 - **Issues:** take them from the PR's linked issues. Close a still-open issue the PR says it closes once this PR completes its documented scope (`gh issue close <n> --comment <text>` or `gt issue close <n> --comment <text>`); if partial, comment with what landed and what remains (`gh issue comment` or `gt issue comment`). Leave other references unless the PR clearly finishes them.
 
 ## Report
