@@ -17,8 +17,9 @@ If the work has no tasks yet, read and follow [to-tasks](../to-tasks/SKILL.md) t
 - Give each slice to an implementation subagent that starts with a fresh context window. Run them in the background, in parallel wherever slices don't depend on each other.
 - Each subagent runs the steps below for its slice, commit included, and follows the rules after them.
 - **Verify end to end** once all slices are integrated. Have a fresh subagent run the changed workflow and try to break it with unusual or oversized inputs, cancellation, repeated actions, resume, noninteractive mode or disabled flags as applicable. Have it report what it tried and what happened. Fix any regressions and rerun the failing cases.
-- **Review once**, when every ticket is integrated and verified and before opening the PR. Never review single slices or tickets, and tell workers to leave reviews to you. Have a fresh subagent read and follow [review-code](../review-code/SKILL.md) on the whole branch against its merge-base, keeping the report in its reply. Run any separate security review alongside it, at this point only. Fix all blockers and rerun the affected tests.
+- **Review once**, when every ticket is integrated and verified and before opening the PR. Never review single slices or tickets, and tell workers to leave reviews to you. Have a fresh subagent read and follow [review-code](../review-code/SKILL.md) on the whole branch against its merge-base, keeping the report in its reply. Run any separate security review alongside it, at this point only. Fix all blockers and rerun the affected tests. Have the reviewer confirm each one is resolved before opening the PR.
 - Then read and follow [file-pr](../file-pr/SKILL.md) to open one PR for the whole implementation or update the existing one. Finish with all CI jobs passing on the latest commit.
+- If the PR shows changes requested, once CI passes have the reviewer confirm every blocker is resolved at that commit, then approve from the review account that requested them to clear the status. If another person requested them, ask for their re-review instead.
 
 ## Steps
 
