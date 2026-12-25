@@ -54,3 +54,4 @@ if [[ ! -o interactive && -z ${NVM_BIN:-} && -s "$HOME/.config/nvm/nvm.sh" ]]; t
   export NVM_DIR="$HOME/.config/nvm"
   source "$NVM_DIR/nvm.sh"
 fi
+export SF_USE_GENERIC_UNIX_KEYCHAIN=true
