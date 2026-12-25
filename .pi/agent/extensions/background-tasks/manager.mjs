@@ -13,9 +13,9 @@ import { basename, join, resolve } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { stripVTControlCharacters } from "node:util";
 
-// Node 24.17 leaves most of a window title behind when it strips an OSC sequence.
-// An unterminated one stops at the line break, so it cannot hide later output.
-const OSC = /(?:\x1b\]|\x9d)[^\x07\x1b\x9c\x9d\n]*(?:\x07|\x1b\\|\x9c)/g;
+// Node 24.17 leaves most of a window title behind when it strips an OSC sequence, and later versions
+// let an unterminated one swallow the lines after it. Remove them first, stopping at the line break.
+const OSC = /(?:\x1b\]|\x9d)[^\x07\x1b\x9c\x9d\n]*(?:\x07|\x1b\\|\x9c)?/g;
 
 export function cleanOutput(text) {
   return stripVTControlCharacters(text.replace(OSC, "")).replace(
