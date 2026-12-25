@@ -5,6 +5,7 @@
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
     "CLAUDE_CODE_SUBAGENT_MODEL": "sonnet",
     "CLAUDE_CODE_DISABLE_DANGEROUS_RM_TIMEOUT": "1",
+    "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1",
     "GOMAXPROCS": "4",
     "VITEST_MAX_WORKERS": "4"
   },
@@ -106,6 +107,7 @@
     "defaultMode": "auto"
   },
   "model": "opus",
+  "autoCompactWindow": 400000,
   "disableClaudeAiConnectors": true,
   "skillOverrides": {
     "plannotator": "user-invocable-only",

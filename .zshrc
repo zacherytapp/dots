@@ -42,3 +42,10 @@ source ~/.config/zsh/worktrees.zsh
 # Untracked machine-specific settings (e.g. PATH entries installers append).
 if [ -f "$HOME/.config/shell/local.sh" ]; then . "$HOME/.config/shell/local.sh"; fi
 if [[ -r "$HOME/.config/zsh/local.zsh" ]]; then source "$HOME/.config/zsh/local.zsh"; fi
+
+# Agent shells drop every alias: short ones (g, c, n, l) from oh-my-zsh and CachyOS break
+# functions agents define with the same name. Agents snapshot this file from a
+# non-interactive shell. Keep this last, after everything that can add an alias.
+if [[ ! -o interactive || -n ${CLAUDECODE:-}${CODEX_THREAD_ID:-}${PI_SESSION_ID:-} ]]; then
+  unalias -a
+fi
