@@ -42,6 +42,41 @@ describe("allows normal git", () => {
   for (const cmd of allowed) test(cmd, () => assert.equal(findBypass(cmd), null, cmd));
 });
 
+describe("follows scripts the command runs", () => {
+  const skip = "git commit --no-verify -qm x";
+  const blocked: [string, string][] = [
+    ["written, then run", `cat > .tmp/c.sh <<'EOF'\n${skip}\nEOF\nbash .tmp/c.sh "msg"`],
+    ["redirect after the heredoc", `cat <<EOF >c.sh && bash c.sh\n${skip}\nEOF`],
+    ["through a variable", `S=/tmp/x\ncat > $S/c.sh <<'E'\n${skip}\nE\nbash "$S/c.sh"`],
+    ["made executable", `cat > c.sh <<'E'\n${skip}\nE\nchmod +x c.sh; ./c.sh`],
+    ["tee", `tee c.sh <<'E' >/dev/null\n${skip}\nE\nsh -e c.sh`],
+    ["sourced", `cat > c.sh <<'E'\n${skip}\nE\n. ./c.sh`],
+    ["under timeout", `cat > c.sh <<'E'\n${skip}\nE\ntimeout -k 5 60 bash c.sh`],
+    ["shell options", `cat > c.sh <<'E'\n${skip}\nE\nbash -o pipefail c.sh`],
+    ["inside a function", `cat > c.sh <<'E'\nc() { ${skip}; }\nc\nE\nbash c.sh`],
+    ["inside an if", `cat > c.sh <<'E'\nif true; then ${skip}; fi\nE\nbash c.sh`],
+    ["heredoc fed to a shell", `bash -s <<'E'\n${skip}\nE`],
+    ["heredoc piped to a shell", `cat <<'E' | bash\n${skip}\nE`],
+    ["bash -c", `bash -lc '${skip}'`],
+    ["after the heredoc on its opening line", `cat > m <<'E' && ${skip}\nhi\nE`],
+  ];
+  for (const [name, cmd] of blocked) test(name, () => assert.ok(findBypass(cmd), cmd));
+
+  const allowed: [string, string][] = [
+    ["a document that is only written", `cat > b.md <<'E'\n${skip}\nE\ncat b.md`],
+    ["another script runs", `cat > b.md <<'E'\n${skip}\nE\nbash build.sh`],
+    [
+      "the document is another script's argument",
+      `cat > b.md <<'E'\n${skip}\nE\nbash post.sh b.md`,
+    ],
+    ["a script that only talks about it", `cat > c.sh <<'E'\necho '${skip}'\nE\nbash c.sh`],
+    ["a clean script", "cat > c.sh <<'E'\ngit commit -qm x\nE\nbash c.sh"],
+    ["an empty heredoc", "cat > c.sh <<'E'\nE\nbash c.sh"],
+  ];
+  for (const [name, cmd] of allowed)
+    test(`allows ${name}`, () => assert.equal(findBypass(cmd), null, cmd));
+});
+
 describe("helpers", () => {
   test("tokenize handles quotes and escapes", () => {
     assert.deepEqual(tokenize(`git commit -m "a b" 'c d' e\\ f ""`), [

@@ -49,6 +49,22 @@
       "Bash(pnpm outdated:*)",
       "Bash(nvim --version:*)",
       "mcp__forgejo",
+      "mcp__t3-code__t3_thread_read",
+      "mcp__t3-code__t3_thread_list",
+      "mcp__t3-code__t3_thread_search",
+      "mcp__t3-code__t3_environment_read",
+      "mcp__t3-code__t3_environment_links",
+      "mcp__t3-code__t3_project_list",
+      "mcp__t3-code__t3_project_read",
+      "mcp__t3-code__t3_worktree_list",
+      "mcp__t3-code__t3_worktree_status",
+      "mcp__t3-code__pull_request_read",
+      "mcp__t3-code__pull_request_list",
+      "mcp__t3-code__read_issue",
+      "mcp__t3-code__list_issues",
+      "mcp__t3-code__ci_logs",
+      "mcp__t3-code__orchestrator_capabilities",
+      "mcp__t3-code__task_status",
       "WebFetch(domain:api.open-meteo.com)",
       "WebFetch(domain:raw.githubusercontent.com)",
       "WebFetch(domain:docs.anthropic.com)",
@@ -188,7 +204,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py idle 2>/dev/null || true"
+            "command": "[ ! -f $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py ] || python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py idle 2>/dev/null || true"
           }
         ]
       }
@@ -199,7 +215,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py turn_start 2>/dev/null || true"
+            "command": "[ ! -f $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py ] || python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py turn_start 2>/dev/null || true"
           }
         ]
       },
@@ -228,7 +244,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py tool_start 2>/dev/null || true"
+            "command": "[ ! -f $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py ] || python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py tool_start 2>/dev/null || true"
           }
         ]
       },
@@ -243,12 +259,12 @@
         ]
       },
       {
-        "matcher": "^Bash$",
+        "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|WebFetch|WebSearch|mcp__.*)$",
         "hooks": [
           {
             "type": "command",
-            "command": "NODE_COMPILE_CACHE=$HOME/.cache/claude-hooks node $HOME/.claude/hooks/bash-guard.ts",
-            "timeout": 15
+            "command": "NODE_COMPILE_CACHE=$HOME/.cache/claude-hooks node $HOME/.claude/hooks/pretool-guard.ts",
+            "timeout": 90
           }
         ]
       },
@@ -257,43 +273,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "NODE_COMPILE_CACHE=$HOME/.cache/claude-hooks node $HOME/.claude/hooks/consent-gate.ts $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/consent.py 2>/dev/null || true",
+            "command": "[ ! -f $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/consent.py ] || NODE_COMPILE_CACHE=$HOME/.cache/claude-hooks node $HOME/.claude/hooks/consent-gate.ts $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/consent.py 2>/dev/null || true",
             "timeout": 120
-          }
-        ]
-      },
-      {
-        "matcher": "^Bash$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "NODE_COMPILE_CACHE=$HOME/.cache/claude-hooks node $HOME/.claude/hooks/git-guard.ts",
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "NODE_COMPILE_CACHE=$HOME/.cache/claude-hooks node $HOME/.claude/hooks/sf-cli-guard.ts",
-            "timeout": 75
-          }
-        ]
-      },
-      {
-        "matcher": "^(Bash|mcp__.*)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "NODE_COMPILE_CACHE=$HOME/.cache/claude-hooks node $HOME/.claude/hooks/soql-guard.ts",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "^(Write|Edit|MultiEdit|NotebookEdit|Bash|WebFetch|WebSearch|mcp__.*)$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "NODE_COMPILE_CACHE=$HOME/.cache/claude-hooks node $HOME/.claude/hooks/sensitive-data-guard.ts",
-            "timeout": 10
           }
         ]
       }
@@ -304,7 +285,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py turn_start 2>/dev/null || true"
+            "command": "[ ! -f $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py ] || python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py turn_start 2>/dev/null || true"
           }
         ]
       },
@@ -345,7 +326,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py needs_attention 2>/dev/null || true"
+            "command": "[ ! -f $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py ] || python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py needs_attention 2>/dev/null || true"
           }
         ]
       }
@@ -356,7 +337,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py turn_end 2>/dev/null || true"
+            "command": "[ ! -f $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py ] || python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py turn_end 2>/dev/null || true"
           }
         ]
       },
@@ -381,7 +362,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py session_end 2>/dev/null || true"
+            "command": "[ ! -f $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py ] || python3 $HOME/.local/state/noctalia/plugins/materialized/community/claude-companion/hooks/pulse.py session_end 2>/dev/null || true"
           }
         ]
       }

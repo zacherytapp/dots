@@ -20,7 +20,8 @@
  *  - `git commit` whose staged diff contains a vendor-format credential.
  *
  * Asked (the user confirms in the permission prompt):
- *  - force or destructive git push, except deleting ordinary remote branches by name;
+ *  - force or destructive git push, except deleting ordinary remote branches by name, or
+ *    --force-with-lease to them;
  *  - git commands that discard uncommitted work (reset --hard, clean -f,
  *    checkout/restore of paths, stash drop/clear); the reset, checkout and
  *    restore checks pass when git status shows nothing to lose, and all but
@@ -48,6 +49,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { findSecrets, formatFindings } from "./secret-guard.ts";
 import { WARN_ONLY_MODES, isRecord, preToolUse, realPath, runHook } from "./lib/hook-io.ts";
+import type { HookOutput } from "./lib/hook-io.ts";
 
 const HOME = homedir();
 
@@ -774,6 +776,16 @@ function envFileUnread(cmd: string, argv: string[]): boolean {
       const [filter, ...files] = argv.slice(1).filter((a) => !a.startsWith("-"));
       return /^\.env/.test(filter ?? "") && !files.some((f) => /(?:^|\/)\.env/.test(f));
     }
+    case "cut": {
+      // Only the names. Without -s, cut prints a line with no `=` whole, e.g. part of a key.
+      const options = argv.slice(1).join(" ");
+      return (
+        /(?:^| )(?:-s(?:d ?=)?|--only-delimited)(?= |$)/.test(options) &&
+        /(?:^| )(?:-s?d ?|--delimiter[= ])=(?= |$)/.test(options) &&
+        /(?:^| )(?:-f ?|--fields[= ])1(?= |$)/.test(options) &&
+        !options.includes("--complement")
+      );
+    }
     case "ln": // a link that is itself named .env is still guarded
       return /(?:^|\/)\.env$/.test(argv.at(-1) ?? "");
     default:
@@ -906,6 +918,41 @@ function deletesOrdinaryBranches(rest: string[]): boolean {
   return names.length > 1 && names.every(isOrdinaryBranch);
 }
 
+/** Push options that don't widen what a --force-with-lease push can overwrite. */
+const LEASE_SAFE_OPTION =
+  /^(?:--force-with-lease(?:=.*)?|--force-if-includes|--set-upstream|--quiet|--verbose|--porcelain|--(?:no-)?progress|--atomic|--dry-run|-[quvn]+)$/;
+
+/**
+ * `git push --force-with-lease <remote> <src>:<branch>…` naming only ordinary branches, as after a
+ * rebase: git refuses it when the remote has commits this clone hasn't seen. A push that leaves the
+ * branch out, or has any option not listed above, still counts as forced.
+ */
+function leasesOrdinaryBranches(rest: string[]): boolean {
+  if (!rest.some((a) => /^--force-with-lease(?:=|$)/.test(a))) return false;
+  const names: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const redirect = /^(?:&|\d*)>[>&|]*(.*)$/.exec(rest[i]);
+    if (redirect) {
+      if (!redirect[1]) i++; // `> file`: the target is the next word
+    } else if (!rest[i].startsWith("-")) names.push(rest[i]);
+    else if (!LEASE_SAFE_OPTION.test(rest[i])) return false;
+  }
+  const [remote, ...refs] = names;
+  return (
+    remote !== undefined &&
+    refs.length > 0 &&
+    refs.every((ref) => {
+      const [source, branch = source, ...more] = ref.split(":");
+      return (
+        more.length === 0 &&
+        /^[^+]/.test(source) &&
+        !/^(?:HEAD|@)$/.test(branch) &&
+        isOrdinaryBranch(branch)
+      );
+    })
+  );
+}
+
 /** `git clean -n`: prints what it would delete. The value of -e/--exclude is not a flag. */
 function cleanDryRun(rest: string[]): boolean {
   return rest.some(
@@ -922,7 +969,7 @@ function gitAsk(args: string[]): string | null {
     rest.some((a) => new RegExp(`^-[a-zA-Z]*${letter}[a-zA-Z]*$`).test(a));
   switch (sub) {
     case "push":
-      if (deletesOrdinaryBranches(rest)) return null;
+      if (deletesOrdinaryBranches(rest) || leasesOrdinaryBranches(rest)) return null;
       return has(
         "--force",
         "--force-with-lease",
@@ -1404,10 +1451,13 @@ export function evaluateCommand(
     ...pipelines(shell).flat().map(secretPathViolation),
     ...scripts.map(scriptReadsSecret),
   ].filter((s) => s !== null);
-  for (const secret of new Set(secrets))
+  for (const secret of new Set(secrets)) {
+    const names =
+      secret === ENV_LABEL ? " To list only the names, use `cut -s -d= -f1 <file>`." : "";
     denies.push(
-      `The command reads ${secret}. Don't read or move credentials; ask the user if this is really needed.`,
+      `The command reads ${secret}. Don't read or move credentials; ask the user if this is really needed.${names}`,
     );
+  }
 
   const traced = trace(command, cwd);
   for (const step of traced.steps) {
@@ -1488,8 +1538,10 @@ export function evaluate(
   };
 }
 
-if (import.meta.main)
-  await runHook("bash-guard", "minimal", (event) => {
-    const verdict = evaluate(event);
-    return verdict ? preToolUse(verdict.decision, verdict.reason) : null;
-  });
+/** The verdict as hook output, for pretool-guard. */
+export function hookOutput(event: HookEvent): HookOutput | null {
+  const verdict = evaluate(event);
+  return verdict ? preToolUse(verdict.decision, verdict.reason) : null;
+}
+
+if (import.meta.main) await runHook("bash-guard", "minimal", hookOutput);

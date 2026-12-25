@@ -90,8 +90,12 @@ const CARD_LABEL =
 /** One word of an identifier or phrase: `fake`, `Client`, `ID`, `s`, `v1`, `123`. */
 const WORD = /^(?:[A-Za-z]?[a-z]{2,}|[a-z]|[A-Z]{2,5}|v?\d{1,3})$/;
 
+/** A path under a well-known root, e.g. `PASSWORD_FILE=/run/secrets/db`: where a secret lives. */
+const FILE_PATH =
+  /^(?:~|\.{1,2}|\/(?:etc|home|mnt|opt|private|root|run|srv|tmp|usr|Users|var))\/[\w.@+/-]+$/;
+
 /**
- * Values that match a "secret = value" rule but are code or fixtures: identifier paths
+ * Values that match a "secret = value" rule but are code or fixtures: file paths, identifier paths
  * (`fake.ClientSecret`), readable phrases (`replace-with-client-secret`), string
  * concatenation (`"` + pw + `"`) and counting sequences (`0123456789abcdef`). Random
  * strings almost never split cleanly into words. Only for the generic assignment rules;
@@ -99,6 +103,7 @@ const WORD = /^(?:[A-Za-z]?[a-z]{2,}|[a-z]|[A-Z]{2,5}|v?\d{1,3})$/;
  */
 export function isCodeOrFixture(value: string): boolean {
   const v = value.trim().replace(/^["']|["']$/g, "");
+  if (FILE_PATH.test(v)) return true;
   if (/^[`"']\s*\+|\+\s*[`"']$/.test(v)) return true;
   // A plain URL, e.g. TOKEN_URL=https://idp.example/oauth/token (no query or userinfo).
   if (/^https?:\/\/[^\s?#@]+$/i.test(v)) return true;
@@ -344,7 +349,7 @@ export const DETECTORS: Detector[] = [
     id: "secret.bearer-header",
     label: "Authorization header credential",
     severity: "high",
-    re: /\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|token|OAuth)\s+([A-Za-z0-9._~+/=-]{20,})/dgi,
+    re: /\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|token|OAuth)[ \t]+([A-Za-z0-9._~+/=-]{20,})/dgi,
     group: 1,
     validate: notPlaceholder,
   },

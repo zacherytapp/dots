@@ -23,6 +23,14 @@
 - Parallelize independent tool calls; serialize dependent ones.
 - Never use placeholder or guessed parameters.
 
+## Shell Commands
+
+Safety checks deny these forms even when they are harmless:
+
+- In `rm`, guard a variable before a glob: `rm -f "${DIR:?}"/*.log`, never `$DIR/*.log`.
+- Don't build arrays with zsh `${(f)"$(…)"}`, or nest a subshell in a substitution like `$(a || (cd b && c))`. Pipe to `xargs`, or run a separate command first.
+- Use absolute paths instead of `cd` into a wildcard or `cd -`.
+
 ## File Organization
 
 - `.tmp/`: scratch work, debug or one-off test scripts, logs, command output (git-ignored)

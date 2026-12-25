@@ -229,6 +229,29 @@ describe("unlabeled 64-hex values", () => {
   });
 });
 
+describe("T3 thread IDs", () => {
+  const id = `mcp:launch:${hex(64)}`;
+  test("are not private keys, whatever the thread is about", () => {
+    for (const text of [
+      `[T3 Code: the agent in T3 thread "${id}" sent this message, not the user]`,
+      `Read it with t3_thread_read threadId ${id} environmentId 3796c543.`,
+      `(t3-thread://v2/3796c543/${id}), ended: completed.`,
+      `(t3-thread://v2/3796c543/${encodeURIComponent(id)}), ended: completed.`,
+      `| rotate the signing key | ${id} | private notes |`,
+    ])
+      assert.equal(prompt(text), null, text);
+    assert.deepEqual(findSecrets(id, "commit"), []);
+  });
+
+  test("a key next to one is still caught", () => {
+    assert.equal(
+      prompt(`${id} private key: ${hex(64).split("").reverse().join("")}`)?.decision,
+      "block",
+    );
+    assert.equal(prompt(`launch secret:${hex(64)}`)?.decision, "block");
+  });
+});
+
 describe("[allow-sensitive]", () => {
   test("sends the prompt anyway", () => {
     assert.equal(prompt(`[allow-sensitive] deploy with AKIA${upper(16)}`), null);

@@ -268,6 +268,74 @@ describe("allows deleting ordinary remote branches and git clean dry runs", () =
   });
 });
 
+describe("--force-with-lease to ordinary branches", () => {
+  for (const command of [
+    "git push --force-with-lease origin feat/x",
+    "git push --force-with-lease origin slice/2183-a11:slice/2183-a11 >/dev/null 2>&1; echo $?",
+    "git push -q --force-with-lease origin HEAD:refs/heads/feat/ci-throughput 2>&1 | grep error",
+    "git push --force-with-lease=feat/x:8ff2ebe0 origin feat/x:refs/heads/feat/x 2>&1 | tail -2",
+    "git push --force-with-lease --force-if-includes -u origin fix/a fix/b",
+    "git push --force-with-lease origin feat/x > push.log",
+    "B=feat/x; git push --force-with-lease origin $B",
+  ])
+    test(`allows ${command}`, () => assert.equal(decide(command), "allow"));
+
+  for (const command of [
+    "git push --force-with-lease",
+    "git push --force-with-lease origin",
+    "git push --force-with-lease feat/x",
+    "git push --force-with-lease origin > push.log",
+    "git push --force-with-lease origin 2> push.log",
+    "git push --force-with-lease origin HEAD",
+    "git push --force-with-lease origin main",
+    "git push --force-with-lease origin feat/x:main",
+    "git push --force-with-lease origin HEAD:refs/heads/release/1.2",
+    "git push --force-with-lease origin feat/x main",
+    "git push --force-with-lease origin +feat/x",
+    "git push --force-with-lease origin :feat/x",
+    "git push --force-with-lease origin feat/x:",
+    "git push --force-with-lease origin v1.2.0",
+    "git push --force-with-lease origin refs/tags/nightly",
+    'git push --force-with-lease origin "$B"',
+    "git push --force-with-lease --force origin feat/x",
+    "git push --force-with-lease -f origin feat/x",
+    "git push --force-with-lease -uf origin feat/x",
+    "git push --force-with-lease --all origin feat/x",
+    "git push --force-with-lease --mirror origin feat/x",
+    "git push --force-with-lease --tags origin feat/x",
+    "git push --force origin feat/x",
+  ])
+    test(`asks for ${command}`, () => assert.equal(decide(command), "ask"));
+});
+
+describe("cut on a .env file", () => {
+  for (const command of [
+    "cut -s -d= -f1 .env",
+    "cut -d= -f1 -s .env | sort",
+    "cut -s -d '=' -f 1 .env",
+    "cut --only-delimited --delimiter== --fields=1 .env.local",
+    "test -f .env && cut -s -d= -f1 .env | grep -v '^#'",
+  ])
+    test(`allows ${command}`, () => assert.equal(decide(command), "allow"));
+
+  for (const command of [
+    "cut -d= -f1 .env", // prints a line without `=` whole, e.g. the body of a PEM key
+    "cut -s -d= -f2 .env",
+    "cut -s -d= -f1- .env",
+    "cut -s -d= -f1,2 .env",
+    "cut -s -d: -f1 .env",
+    "cut -s -d= --complement -f1 .env",
+    "cut -c1-80 .env",
+    "cut -s -d= -f1 .env; cat .env",
+  ])
+    test(`denies ${command}`, () => assert.equal(decide(command), "deny"));
+
+  test("the denial names the form that works", () => {
+    assert.match(evaluateCommand("cut -d= -f1 .env", project)!.reason, /cut -s -d= -f1/);
+    assert.doesNotMatch(evaluateCommand("cat ~/.npmrc", project)!.reason, /cut -s/);
+  });
+});
+
 describe("allows ordinary commands", () => {
   const cases = [
     "rm -rf ./build/*",

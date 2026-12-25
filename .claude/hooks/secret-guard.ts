@@ -12,7 +12,7 @@
  *    are "heuristic": they still block prompts, but bash-guard asks rather
  *    than denies on commit. A 64-hex value labeled as a digest (`sha256:`,
  *    `checksum = "`, `"integrity": "`) is skipped, generalizing upstream's
- *    Cargo.lock exemption. One with no key wording nearby (private key,
+ *    Cargo.lock exemption, and so is a T3 thread ID (`mcp:launch:`). One with no key wording nearby (private key,
  *    secret, wallet, seed…) only warns in a prompt: it is usually a hash.
  *  - Known documentation keys (`...EXAMPLE`) and sops `ENC[...]` values pass.
  *  - Matches are redacted in the message so the block notice does not repeat
@@ -220,8 +220,13 @@ const HEURISTIC_GUARDRAILS = new Set([
 /** A 64-hex value introduced as a digest, e.g. `sha256:…`, `checksum = "…"`, `"integrity": "…"`. */
 const DIGEST_LABEL = /(?:sha-?(?:256|3-256|512)|checksum|digest|integrity|hash)\W{0,4}(?:0x)?$/i;
 
-const isLabeledDigest = (text: string, start: number) =>
-  DIGEST_LABEL.test(text.slice(Math.max(0, start - 24), start));
+/** T3 Code names the threads agents launch `mcp:launch:<64 hex>`, URL-encoded in links. */
+const T3_THREAD_ID = /\bmcp(?::|%3A)launch(?::|%3A)$/i;
+
+function isLabeledHash(text: string, start: number): boolean {
+  const before = text.slice(Math.max(0, start - 24), start);
+  return DIGEST_LABEL.test(before) || T3_THREAD_ID.test(before);
+}
 
 /** Words that make a nearby 64-hex value read as key material rather than a hash. */
 const KEY_CONTEXT =
@@ -251,7 +256,7 @@ function guardrailsRule(pattern: GuardrailsPattern): SecretRule {
     commit: true,
     re: pattern.re,
     exempt: hex
-      ? isLabeledDigest
+      ? isLabeledHash
       : pattern.id === "guardrails.secret-like-variable-assignment"
         ? isCallAfter
         : undefined,

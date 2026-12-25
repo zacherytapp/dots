@@ -131,6 +131,26 @@ describe("code and fixtures", () => {
     assert.deepEqual(ids(text), []);
   });
 
+  test("a path to a secret is not the secret", () => {
+    for (const path of [
+      "/home/deploy/homelab/ansible/.vault",
+      "~/keys/db-Pass1",
+      "/run/secrets/Db_1",
+    ])
+      assert.deepEqual(ids(`export ANSIBLE_VAULT_PASSWORD_FILE=${path}`), [], path);
+    // Base64 may start with a slash too.
+    const value = j("/x7Kd9", "Lq2Vb4", "Tn8Rw/", "Zc5Hy1", "Pm3==");
+    assert.ok(ids(`DB_PASSWORD=${value}`).includes("secret.env-assignment"));
+  });
+
+  test("an Authorization scheme at the end of a line doesn't claim the next one", () => {
+    const scheme = j("Authorization: ", "Bearer");
+    assert.deepEqual(ids(`# sent as ${scheme}\ninternal/accounts/signin.go:23: x`), []);
+    const token = j("a1B2c3D4", "e5F6g7H8", "i9J0k1L2");
+    assert.ok(ids(`${scheme} ${token}`).includes("secret.bearer-header"));
+    assert.ok(ids(`${scheme}\t${token}`).includes("secret.bearer-header"));
+  });
+
   test("random values in the same positions are still found", () => {
     const hex = j("9f3a1c7e", "5b2d8046", "e1f7a3c9", "4d6b0258");
     const mixed = j("kQzRtWxY", "bNmLpVcD", "hGjFsAeU");
