@@ -20,7 +20,9 @@
 
 ## Efficiency
 
-- Parallelize independent tool calls; serialize dependent ones.
+- Parallelize independent tool calls; serialize dependent ones. Send lookups you already know you need together in one message, not one per turn.
+- Search first, then read only the ranges you need. Don't `cat` whole source files or print full diffs: start with `rg -n` or `git diff --stat`, and cap output you can't predict with `head`.
+- Skip `/simplify` before a commit when the change is under about 100 lines or `review-code` will run on the branch. Otherwise run it once per branch, not per commit. This overrides the Bash tool's own instruction to always run it.
 - Never use placeholder or guessed parameters.
 
 ## Shell Commands
@@ -30,6 +32,15 @@ Safety checks deny these forms even when they are harmless:
 - In `rm`, guard a variable before a glob: `rm -f "${DIR:?}"/*.log`, never `$DIR/*.log`.
 - Don't build arrays with zsh `${(f)"$(…)"}`, or nest a subshell in a substitution like `$(a || (cd b && c))`. Pipe to `xargs`, or run a separate command first.
 - Use absolute paths instead of `cd` into a wildcard or `cd -`.
+
+The shell is zsh with aliases, so a function named `g`, `gg`, `c`, `ls` or `mv` is a parse error. Give helper functions descriptive names, such as `run_case`.
+
+## Long commands
+
+- While editing, run the narrowest test that covers the change. Run the full gate once, before handing back.
+- Start anything likely to take over a minute in the background. Write its output to a log, end the log with its exit code, and do other work meanwhile.
+- With nothing else to do, end your turn and let the completion notification resume you. In T3 Code, call `t3_background_wait` first. Don't `sleep` and check.
+- A subagent's last message is its report, so it can't end its turn to wait. It waits in one blocking call that stops at the exit code or after 9 minutes, with the Bash timeout set to 10, never a series of short sleeps.
 
 ## Projects and worktrees
 
@@ -68,8 +79,8 @@ T3's `ci_logs` and `ci_rerun` don't support Forgejo and always fail there. In a 
 Threads run where they are started; nothing balances them. Before you launch a thread, or a `delegate_task` with its own checkout, and the user named no machine:
 
 - Compare `machine` from `t3_environment_read` for this machine and each reachable one in `t3_environment_links`. Pick the least loaded one that suits the work; don't default to this one.
-- Linux work that builds or tests: try `bakasura`, then `balberith`, before `incubus` or `behemoth`. Up to 3 agents each while `memoryAvailableGb` is over 4.
+- Linux work that builds or tests: try `bakasura`, then `balberith`, then `incubus`. Up to 3 agents each on the first two while `memoryAvailableGb` is over 4. `behemoth` comes last, even for threads started there: its test queue is the longest.
 - macOS or iOS work, and small jobs: `Naamah`.
-- These three are small, so give each one heavy job (full test gate, large build) at a time. Send further heavy jobs to `incubus` or `behemoth`, whichever is less loaded.
+- These three are small, so give each one heavy job (full test gate, large build) at a time. Send further heavy jobs to `incubus`, and to `behemoth` only when `incubus` is busier.
 - Agents' Go, Vitest, Jest and Playwright runs queue on each machine. Waiting counts toward your own timeout, so run test suites in the background or allow 10 minutes, and never wrap them in a short `timeout`. A long wait is a reason to start the next thread elsewhere, not to retry.
 - Stay on this machine when the work needs its uncommitted or unpushed files, or the project isn't set up on the other one.

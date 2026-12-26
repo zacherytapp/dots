@@ -17,11 +17,20 @@ Approve changes that improve code health and follow project conventions, even if
 
 ## 2. Read tests first
 
-Check behavior, boundaries and regression coverage. Before running probes, verify a clean checkout at the reviewed SHA. Invert one changed condition, run the suite and restore the file. If tests stay green, identify the missing case.
+Check behavior, boundaries and regression coverage by reading. Take results from the author's report, the gate or CI at the reviewed SHA. Don't rerun suites, builds or lint. When no result exists for that SHA, say so in the report.
 
-## 3. Delegate five independent reviews
+Run a test only to prove or disprove one specific finding: the single test or package that shows it, in a clean checkout at the reviewed SHA. Restore any file you change.
 
-Start **one fresh subagent per axis** in parallel. Give each the same range, requirements, project standards and relevant prior blockers. Each reads the full diff, callers and callees, then returns evidence for its axis without editing or posting.
+## 3. Delegate the review
+
+Pick the number of fresh subagents by size and risk:
+
+- **One, covering all five axes:** re-reviews, and changes under about 300 lines (ignoring generated files, lockfiles and docs) that touch nothing sensitive.
+- **One per axis, in parallel:** everything larger, and any change to sign-in, permissions, sharing or privacy, secrets, untrusted input, migrations, sync, deletion or dependencies.
+
+Give each the same range, requirements, project standards, test results and relevant prior blockers, plus the rule on running tests above. Each reads the full diff, callers and callees, then returns evidence for its axes without editing or posting.
+
+The Security axis is the security review. Don't start another on the same range unless the user or project asks for one.
 
 - **Correctness** — Spec gaps, empty inputs, boundaries, errors, races and inconsistent state.
 - **Simplicity** — Unclear names, tangled control flow, repeated conditions, premature abstractions and dead code. Identify what can be removed.
@@ -31,7 +40,7 @@ Start **one fresh subagent per axis** in parallel. Give each the same range, req
 
 ## 4. Verify and rank
 
-Consolidate all five reports. Drop duplicates and findings disproved by guards, callers or tests. Separate pre-existing defects from regressions. Rank correctness and security first, then structure, then the rest.
+Consolidate the reports. Drop duplicates and findings disproved by guards, callers or tests. Separate pre-existing defects from regressions. Rank correctness and security first, then structure, then the rest.
 
 - **blocker** — Security defects, data loss, broken or missing requirements, documented rule violations or architectural regressions.
 - **nit** — Everything else, including preferences and suggestions.
