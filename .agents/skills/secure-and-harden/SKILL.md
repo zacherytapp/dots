@@ -1,6 +1,6 @@
 ---
 name: secure-and-harden
-description: Hardens code that handles untrusted input, authentication, secrets, personal data, dependencies or LLM output. Use when building or auditing input handlers, login and session flows, file uploads, webhooks, server-side fetches, destructive file operations, third-party integrations or dependency changes.
+description: Hardens code that handles untrusted input, authentication, secrets, personal data, dependencies or LLM output. Use when building or changing input handlers, login and session flows, file uploads, webhooks, server-side fetches, destructive file operations, third-party integrations or dependency changes.
 ---
 
 # Secure and harden

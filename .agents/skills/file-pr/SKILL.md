@@ -50,7 +50,9 @@ On top of either:
 
 ## 4. Self-review
 
-Read every line of the diff and match every claim in the description against it. Remove secrets and `.env*` files, debug leftovers, generated or editor artifacts, unrelated formatting noise, and any behavior change the description doesn't explain. Run the project's tests, type checks and lint. The title and first paragraph must make sense to someone who has not read the code.
+Read every line of the diff and match every claim in the description against it. Remove secrets and `.env*` files, debug leftovers, generated or editor artifacts, unrelated formatting noise, and any behavior change the description doesn't explain. The title and first paragraph must make sense to someone who has not read the code.
+
+The branch needs one passing run of the project's full local checks. Reuse it if it exists: for commits made since, run only the tests they affect. Otherwise commit first, then run the full checks once.
 
 ## 5. Create the pull request
 

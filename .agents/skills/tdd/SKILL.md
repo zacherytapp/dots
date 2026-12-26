@@ -13,4 +13,4 @@ For each behavior:
 
 Choose the smallest realistic test. Assert observable outcomes. Prefer real collaborators, faking slow or external boundaries. Check UI changes in a browser.
 
-Run the full suite. Never weaken or skip tests to pass. Report failures, coverage drops and anything unverified. If execution is unavailable, show the test before the change and label both unrun.
+While working, run only the affected tests. Run the project's full checks once, before handoff, or leave that to the caller when another skill or agent owns the branch. Never weaken or skip tests to pass. Report failures, coverage drops and anything unverified. If execution is unavailable, show the test before the change and label both unrun.

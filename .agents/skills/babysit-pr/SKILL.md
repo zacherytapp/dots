@@ -17,7 +17,7 @@ Use the base host’s MCP first (`github` or `forgejo` as `zakk`). Only formal F
    - Forgejo: `tea pr view <pr> --json state,draft,base,head_sha,mergeable,review_decision` and `tea pr checks <pr> --json name,state,url`.
 2. **Review.** On the first round, and on any later round whose head has commits your last review hasn't seen, read and follow [review-code](../review-code/SKILL.md). The first round's fixed point is the merge-base SHA, `git merge-base <base-remote>/<base> HEAD` after fetching the base; later rounds re-review only the new commits, which review-code finds itself.
 3. **Fix.** When there are blockers, unresolved threads, actionable comments or failing checks, read and follow [fix-pr](../fix-pr/SKILL.md) on the PR.
-4. **Conflicts.** When the PR is not mergeable, merge the fetched base into the head branch, keep the intent of both sides, ask about any judgement call, run the local checks and push normally. Never force-push.
+4. **Conflicts.** When the PR is not mergeable, merge the fetched base into the head branch, keep the intent of both sides, ask about any judgement call, run the tests the merge affects and push normally, leaving the full run to CI (run the full local checks when there is none). Never force-push.
 5. **Wait.** In a background task, wait on the head's checks (`gh pr checks <pr> --watch --fail-fast` or `tea pr checks <pr> --watch`), or sleep 60 seconds when none are pending; wait in the foreground when background tasks are unavailable. Go back to step 1.
 
 Stop after three fix rounds, 30 minutes, a repeated failure after a fix, or a decision only the user or a reviewer can make.

@@ -6,7 +6,7 @@ char-budget: 7800
 
 # Review code
 
-Approve changes that improve code health and follow project conventions, even if you'd write them differently. Zero findings is valid. Follow project review standards and global account rules. Read [REFERENCE.md](REFERENCE.md) for sizing, descriptions, dependencies and disputes.
+Approve changes that improve code health and follow project conventions, even if you'd write them differently. Zero findings is valid. Follow the project's conventions, including its security and review documents, and global account rules. Read [REFERENCE.md](REFERENCE.md) for sizing, descriptions, dependencies and disputes.
 
 ## 1. Set the scope
 
@@ -26,7 +26,8 @@ Run a test only to prove or disprove one specific finding: the single test or pa
 Pick the number of fresh subagents by size and risk:
 
 - **One, covering all five axes:** re-reviews, and changes under about 300 lines (ignoring generated files, lockfiles and docs) that touch nothing sensitive.
-- **One per axis, in parallel:** everything larger, and any change to sign-in, permissions, sharing or privacy, secrets, untrusted input, migrations, sync, deletion or dependencies.
+- **Two, in parallel (Security, and the other four axes):** changes of about 300 to 1,000 lines, and smaller ones that touch sign-in, permissions, sharing or privacy, secrets, untrusted input, migrations, sync, deletion or dependencies.
+- **One per axis, in parallel:** changes over about 1,000 lines.
 
 Give each the same range, requirements, project standards, test results and relevant prior blockers, plus the rule on running tests above. Each reads the full diff, callers and callees, then returns evidence for its axes without editing or posting.
 

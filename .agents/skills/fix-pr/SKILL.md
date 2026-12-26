@@ -34,7 +34,7 @@ Write the fix items to `.tmp/fix-pr-worklist.md`, creating `.tmp/` if needed, ea
 
 ## 3. Fix
 
-Read and follow [implement](../implement/SKILL.md) with the worklist as the tasks, on the existing PR branch. Fix each item at its root and at every other site in the branch with the same defect. Run the project's local checks before pushing.
+Read and follow [implement](../implement/SKILL.md) with the worklist as the tasks, on the existing PR branch. Fix each item at its root and at every other site in the branch with the same defect. Before pushing, run the tests the fixes affect and the project's quick static checks. Leave the full run to CI. Run the full local checks only when the project has no CI.
 
 ## 4. Update the PR
 
