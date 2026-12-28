@@ -37,7 +37,7 @@ function machine(t: TestContext, env: Record<string, string> = {}) {
     NODE_TEST_CONTEXT: ___,
     ...own
   } = process.env;
-  const full = { ...own, HOME: home, XDG_RUNTIME_DIR: home, TASKCORE_SLOT_DIR: gates, ...env };
+  const full = { ...own, HOME: home, XDG_RUNTIME_DIR: home, DONECORE_SLOT_DIR: gates, ...env };
   const start = (command: string, args: string[], extra: Record<string, string> = {}) => {
     const child = spawn(command, args, { env: { ...full, ...extra }, stdio: "ignore" });
     running.push(child);

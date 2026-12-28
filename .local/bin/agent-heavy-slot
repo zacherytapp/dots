@@ -4,7 +4,7 @@
 #
 # Coding agents share one processor budget, whatever they run. The go wrapper sends Go here and
 # ~/.config/agents/node-heavy-slot.cjs sends Vitest, Jest and Playwright. A run counts as 4
-# processors (the GOMAXPROCS and VITEST_MAX_WORKERS agents get). taskcore's gates have slots of
+# processors (the GOMAXPROCS and VITEST_MAX_WORKERS agents get). donecore's gates have slots of
 # their own (its scripts/ci/heavy-slot.sh, shared with CI's heavy jobs on incubus): each one held
 # takes 8 processors off this budget, so agents make room for a gate and never hold one up.
 #
@@ -40,7 +40,7 @@ default_budget=$((cpus / 2))
 budget=${AGENT_HEAVY_CPUS:-$default_budget}
 # Agents always get this many, or a day of gates would stop them.
 least=$((budget >= 16 ? 2 : 1))
-gate_dir=${TASKCORE_SLOT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/taskcore/slots}
+gate_dir=${DONECORE_SLOT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/donecore/slots}
 
 # Sets allowed: how many runs may be going now.
 count_allowed() {

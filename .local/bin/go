@@ -5,7 +5,7 @@
 # Inside one it:
 #   - defaults GOMAXPROCS so each agent's builds and tests use a few cores, not all;
 #   - defaults GOFLAGS to -trimpath, so worktrees share compiled packages (set GOFLAGS, even empty, to opt out);
-#   - defaults CGO_ENABLED to 0 in taskcore, as its Taskfile does, except for apps/desktop and
+#   - defaults CGO_ENABLED to 0 in donecore, as its Taskfile does, except for apps/desktop and
 #     the race, memory and address checkers, which need cgo;
 #   - queues the heavy commands (go test, go vet, go run or go tool of deadcode
 #     or golangci-lint, and go build, install or fix of a ./... pattern) with
@@ -50,7 +50,7 @@ if [ -z "${CGO_ENABLED+set}" ] && [[ ! " $* " =~ apps/desktop|" -"-?(race|msan|a
     -C=*) chdir=("${flags[0]}") ;;
   esac
   mod=$("$real" "${chdir[@]}" env GOMOD 2>/dev/null)
-  if grep -qxE 'module github\.com/zacherytapp/taskcore(/tools)?' "${mod:-/dev/null}" 2>/dev/null; then
+  if grep -qxE 'module github\.com/zacherytapp/donecore(/tools)?' "${mod:-/dev/null}" 2>/dev/null; then
     export CGO_ENABLED=0
   fi
 fi
