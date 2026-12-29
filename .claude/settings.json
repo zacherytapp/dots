@@ -76,10 +76,6 @@
       "WebFetch(domain:www.eesel.ai)",
       "WebFetch(domain:shipyard.build)"
     ],
-    "ask": [
-      "Bash(dd *)",
-      "Bash(fdisk *)"
-    ],
     "deny": [
       "Bash(op inject:*)",
       "Bash(op item get:*)",

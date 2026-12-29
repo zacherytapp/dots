@@ -124,6 +124,12 @@ function looksRandom(value: string): boolean {
   return classes >= 3 || (classes >= 2 && value.length >= 20);
 }
 
+/** The commit in `git push --force-with-lease=feat/client-secret:<sha>`: the name is a branch. */
+function isLeasedCommit(value: string, match: RegExpExecArray): boolean {
+  const before = match.input.slice(Math.max(0, match.index - 200), match.index);
+  return /^[0-9a-f]{7,64}$/.test(value) && /--force-with-lease=[\w./-]*$/.test(before);
+}
+
 /**
  * A password in a URL. On a single-label host (`db`, `postgres`: compose and CI services) a
  * short or plain-word password is a dev default; a generated one is still reported.
@@ -387,7 +393,7 @@ export const DETECTORS: Detector[] = [
     severity: "high",
     re: /\b(?:consumer|client)[_ -]?secret\b["']?\s*[:=]\s*["']?([A-Za-z0-9._~-]{16,})/dgi,
     group: 1,
-    validate: looksRandom,
+    validate: (v, m) => looksRandom(v) && !isLeasedCommit(v, m),
   },
   // --- Generic credential assignments (lower confidence) ---
   {

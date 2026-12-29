@@ -153,6 +153,10 @@ describe("code and fixtures", () => {
 
   test("random values in the same positions are still found", () => {
     const hex = j("9f3a1c7e", "5b2d8046", "e1f7a3c9", "4d6b0258");
+    // The commit a leased push expects, on a branch whose name ends like a setting.
+    const push = `git push --force-with-lease=feat/client-secret:${hex} origin :feat/client-secret`;
+    assert.deepEqual(ids(push), []);
+    assert.ok(ids(`${push}; client_secret=${hex}`).includes("secret.client-secret"));
     const mixed = j("kQzRtWxY", "bNmLpVcD", "hGjFsAeU");
     for (const v of [hex, mixed, j("GOCSPX-", "x7Kd9", "Lq2Vb4", "Tn8Rw")]) {
       assert.ok(ids(`client_secret: ${v}`).includes("secret.client-secret"), v);

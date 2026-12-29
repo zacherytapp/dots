@@ -227,11 +227,8 @@ describe("asks", () => {
     "git push origin --delete refs/heads/master",
     "git push origin --delete v1.2.0",
     "git push origin --delete refs/tags/nightly",
-    'git push origin --delete "$B"',
     "B=main; git push origin --delete $B",
     "git push --delete old",
-    "git push --force origin --delete old",
-    "git push -fd origin old",
     "git push --mirror --delete origin old",
     "git -C sub reset --hard HEAD~1",
     "git clean -fdx",
@@ -277,6 +274,9 @@ describe("--force-with-lease to ordinary branches", () => {
     "git push --force-with-lease --force-if-includes -u origin fix/a fix/b",
     "git push --force-with-lease origin feat/x > push.log",
     "B=feat/x; git push --force-with-lease origin $B",
+    "git push --force-with-lease=feat/x:8ff2ebe0 origin :feat/x 2>&1 | tail -1",
+    "git push --force-with-lease=refs/heads/feat/x:$S origin :refs/heads/feat/x",
+    "B=feat/x; S=8ff2ebe0; git push --force-with-lease=refs/heads/$B:$S origin :refs/heads/$B",
   ])
     test(`allows ${command}`, () => assert.equal(decide(command), "allow"));
 
@@ -294,18 +294,182 @@ describe("--force-with-lease to ordinary branches", () => {
     "git push --force-with-lease origin +feat/x",
     "git push --force-with-lease origin :feat/x",
     "git push --force-with-lease origin feat/x:",
+    "git push --force-with-lease=feat/y:8ff2ebe0 origin :feat/x",
+    "git push --force-with-lease=feat/x: origin :feat/x",
+    "git push --force-with-lease=main:8ff2ebe0 origin :main",
+    "git push --force-with-lease=v1.2.0:8ff2ebe0 origin :v1.2.0",
+    "git push --force-with-lease=feat/x:8ff2ebe0 origin :feat/x :main",
     "git push --force-with-lease origin v1.2.0",
     "git push --force-with-lease origin refs/tags/nightly",
-    'git push --force-with-lease origin "$B"',
-    "git push --force-with-lease --force origin feat/x",
-    "git push --force-with-lease -f origin feat/x",
-    "git push --force-with-lease -uf origin feat/x",
     "git push --force-with-lease --all origin feat/x",
     "git push --force-with-lease --mirror origin feat/x",
     "git push --force-with-lease --tags origin feat/x",
-    "git push --force origin feat/x",
   ])
     test(`asks for ${command}`, () => assert.equal(decide(command), "ask"));
+});
+
+describe("forced pushes that Claude can rewrite", () => {
+  const cases: [string, RegExp][] = [
+    ["git push --force origin feat/x", /use --force-with-lease/],
+    ["git push -qf origin feat/x 2>&1 | grep -v remote", /use --force-with-lease/],
+    ["git push --force-with-lease -uf origin feat/x", /use --force-with-lease/],
+    ["git push -fd origin old", /use --force-with-lease/],
+    ["git push --force origin --delete old", /use --force-with-lease/],
+    ['git push origin --delete "$B"', /write each branch name out/],
+    ["git push -q origin --delete $(cat merged)", /write each branch name out/],
+    [
+      "for r in a b; do git push origin --force-with-lease=work/$r:$s :work/$r; done",
+      /write each branch name out/,
+    ],
+    ['git push -f origin "$B"', /use --force-with-lease.*, and write each branch name out/],
+  ];
+  for (const [command, hint] of cases)
+    test(`denies ${command}`, () => {
+      const verdict = evaluateCommand(command, project);
+      assert.equal(verdict?.decision, "deny");
+      assert.match(verdict?.reason ?? "", hint);
+    });
+
+  for (const command of [
+    "git push -f origin main",
+    "git push -f origin feat/x:main",
+    'git push --force origin "release/$V"',
+    "git push --mirror --force origin",
+    "git push --force --tags origin feat/x",
+    "git push -f origin +feat/x",
+  ])
+    test(`still asks for ${command}`, () => assert.equal(decide(command), "ask"));
+});
+
+describe("--force-with-lease without a branch", () => {
+  const root = mkdtempSync(join(tmpdir(), "bash-guard-push-"));
+  after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, "repo");
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
+  mkdirSync(repo);
+  git("init", "-q", "-b", "main");
+  git("config", "push.default", "simple");
+  git("remote", "add", "origin", join(root, "origin.git"));
+  const commit = ["-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=no"];
+  git(...commit, "commit", "-q", "--allow-empty", "-m", "init");
+  /** On `branch`, with the same branch on origin as its upstream. */
+  const on = (branch: string) => {
+    git("checkout", "-q", "-B", branch);
+    git("update-ref", `refs/remotes/origin/${branch}`, "HEAD");
+    git("branch", "-q", "--set-upstream-to", `origin/${branch}`);
+  };
+  const lease = "git push --force-with-lease";
+
+  test("passes on an ordinary branch", () => {
+    on("feat/x");
+    for (const c of [
+      lease,
+      `${lease} origin 2>&1 | tail -1; git log --oneline -1`,
+      `${lease}=feat/x:8a917c6`,
+      `git rebase origin/main && git checkout --theirs -- a.ts; ${lease}`,
+      `git rebase origin/main 2>&1 | tail -1; ${lease}`,
+      `git rebase origin/main 2> /dev/null; ${lease}`,
+    ])
+      assert.equal(decide(c, repo), "allow", c);
+    assert.equal(decide(`cd ${repo} && ${lease}`), "allow");
+    assert.match(evaluateCommand("git push -f", repo)?.reason ?? "", /use --force-with-lease/);
+  });
+
+  test("asks when the push goes, or may go, elsewhere", () => {
+    on("feat/x");
+    for (const c of [
+      `git checkout main && ${lease}`,
+      `git switch main; ${lease}`,
+      `git rebase feat/x main; ${lease}`,
+      `gh pr checkout 12 && ${lease}`,
+      `git config push.default matching; ${lease}`,
+      `git -c push.default=matching push --force-with-lease`,
+      `${lease} upstream`,
+      `${lease} $(cat args)`,
+      `${lease} --all`,
+      `up(){ ${lease}; }; cd /elsewhere; up`,
+    ])
+      assert.equal(decide(c, repo), "ask", c);
+    git("branch", "-q", "--unset-upstream");
+    assert.equal(decide(lease, repo), "ask", "no upstream");
+    git("checkout", "-q", "--detach");
+    assert.equal(decide(lease, repo), "ask", "detached");
+  });
+
+  test("asks on a protected branch, or when git pushes more than one", () => {
+    on("main");
+    assert.equal(decide(lease, repo), "ask");
+    assert.equal(decide("git push -f", repo), "ask");
+    on("feat/x");
+    for (const [key, value] of [
+      ["push.default", "matching"],
+      ["remote.origin.push", "+refs/heads/*:refs/heads/*"],
+      ["remote.origin.mirror", "true"],
+    ]) {
+      git("config", key, value);
+      assert.equal(decide(lease, repo), "ask", key);
+      git("config", "--unset", key);
+    }
+  });
+});
+
+describe("dropping a stash the command identifies", () => {
+  const sha = "6c9ebd6ba69c6be13383dbfa141851359105c88a";
+  const list = "git stash list --format='%gd %gs'";
+
+  test("passes when it is found by message or its SHA was checked", () => {
+    for (const c of [
+      `git stash drop "$(${list} | grep fix2455-check | cut -d' ' -f1)"`,
+      `git stash push -qm fix2455-check -- src; make; ref=$(${list} | grep fix2455-check | cut -d' ' -f1); git stash drop -q "$ref"; git status`,
+      `T="$(${list} | rg -F 'levels 2836 move' | head -1 | cut -d' ' -f1)" && git stash drop "\${T}"`,
+      `[ "$(git rev-parse stash@{0})" = ${sha} ] && git stash drop stash@{0}`,
+      `test "$(git rev-parse 'stash@{1}')" = "${sha}" && git stash drop -q 'stash@{1}'; ls`,
+    ])
+      assert.equal(decide(c), "allow", c);
+  });
+
+  test("a loop in another language's script doesn't count", () => {
+    const script = "python3 - <<'E'\nfor a in x:\n    print(a)\nE\n";
+    const drop = `git stash drop "$(${list} | grep fix2455-check | cut -d' ' -f1)"`;
+    assert.equal(decide(script + drop), "allow");
+    assert.equal(decide(`${script}for i in 1 2; do ${drop}; done`), "ask");
+  });
+
+  test("an unquoted lookup is denied: finding nothing, it would drop the newest stash", () => {
+    for (const c of [
+      `T=$(${list} | rg levels-2836-move | cut -d' ' -f1); git stash drop $T`,
+      `git stash drop $(${list} | rg levels-2836-move | cut -d' ' -f1)`,
+    ]) {
+      assert.equal(decide(c), "deny", c);
+      assert.match(evaluateCommand(c, project)?.reason ?? "", /in double quotes/);
+    }
+  });
+
+  test("asks when it may be another agent's", () => {
+    const found = `ref=$(${list} | grep fix2455-check | cut -d' ' -f1)`;
+    for (const c of [
+      "git stash drop stash@{0}",
+      "git stash push -m fix2455-check; git stash drop", // nothing to stash: drops another
+      `${list} | grep -q fix2455-check && git stash drop`,
+      `git stash drop "$ref"`,
+      `ref=$(${list} | head -1 | cut -d' ' -f1); git stash drop "$ref"`,
+      `ref=$(${list} | grep -v fix2455-check | cut -d' ' -f1); git stash drop "$ref"`,
+      `ref=$(${list} | grep 'WIP on main' | cut -d' ' -f1); git stash drop "$ref"`,
+      `ref=$(${list} | grep '.*' | cut -d' ' -f1); git stash drop "$ref"`,
+      `${found}; ref=stash@{0}; git stash drop "$ref"`,
+      `git stash drop "$ref"; ${found}`,
+      `${found}; git stash push -m other; git stash drop "$ref"`,
+      `${found}; cd ../other && git stash drop "$ref"`,
+      `${found}; git stash drop "$ref"; git stash drop "$ref"`,
+      `${found}; for i in 1 2; do git stash drop "$ref"; done`,
+      `[ "$(git rev-parse stash@{0})" = ${sha} ]; git stash drop stash@{0}`,
+      `[ "$(git rev-parse stash@{0})" = ${sha} ] && git stash drop stash@{1}`,
+      `M=$(git rev-parse stash@{0}); [ "$(git rev-parse stash@{0})" = "$M" ] && git stash drop stash@{0}`,
+      `${found}; git stash clear`,
+    ])
+      assert.equal(decide(c), "ask", c);
+  });
 });
 
 describe("cut on a .env file", () => {
@@ -574,6 +738,8 @@ describe("discarding work in a disposable checkout", () => {
         ".tmp/clone/src",
         ".worktrees/a/b/.git",
         ".t3/worktrees/example/t3-1/.git",
+        ".claude/worktrees/agent-1/.git",
+        ".claude/hooks",
       ])
         mkdirSync(join(root, dir), { recursive: true });
       symlinkSync(root, join(root, ".tmp", "link"));
@@ -583,9 +749,19 @@ describe("discarding work in a disposable checkout", () => {
         ".tmp/clone/src",
         ".worktrees/a/b",
         ".t3/worktrees/example/t3-1",
+        ".claude/worktrees/agent-1",
       ])
         assert.equal(check(dir), true, dir);
-      for (const dir of ["", ".tmp", ".tmp/plain", ".tmp/missing", ".worktrees", ".tmp/link"])
+      for (const dir of [
+        "",
+        ".tmp",
+        ".tmp/plain",
+        ".tmp/missing",
+        ".worktrees",
+        ".tmp/link",
+        ".claude/hooks",
+        ".claude/worktrees",
+      ])
         assert.equal(check(dir), false, dir || "main checkout");
       assert.equal(check(".tmp/link/missing"), false);
       assert.equal(isDisposable("/no/such/repo"), false);
@@ -667,7 +843,7 @@ describe("commit-time secret scan", () => {
     assert.equal(decide("git commit -m config", repo), "ask");
   });
 
-  test("a 64-hex value passes in a test file unless it reads as a key", () => {
+  test("a 64-hex value passes unless its name or the file suggests a key", () => {
     const hash = "bde39181e19cfec88960f07975fbfa88".repeat(2);
     const commit = (file: string, line: string) => {
       reset();
@@ -678,10 +854,44 @@ describe("commit-time secret scan", () => {
     };
     assert.equal(commit("core/test/sync-schema.test.ts", `  44: "${hash}",`), "allow");
     assert.equal(commit("oplog/oplog_test.go", `\t44: "${hash}",`), "allow");
-    assert.equal(commit("oplog/oplog.go", `\t44: "${hash}",`), "ask");
+    assert.equal(commit("oplog/oplog.go", `\t44: "${hash}",`), "allow");
+    assert.equal(commit("released-schema.json", `  "44": "${hash}",`), "allow");
+    assert.equal(commit("core/test/cache.test.ts", `cacheKey: "${hash}"`), "allow");
+    assert.equal(commit("config.json", `  "masterKey": "${hash}"`), "ask");
+    assert.equal(commit("server.go", `authToken := "${hash}"`), "ask");
+    assert.equal(commit("key.rs", `const MASTER_KEY: &str = "${hash}";`), "ask");
+    assert.equal(commit(".env.example", `HEX=${hash}`), "ask");
+    assert.equal(commit("prod.tfvars", `value = "${hash}"`), "ask");
     assert.equal(commit("test/fixture.yaml", `key: ${hash}`), "ask");
     assert.equal(commit("wallet_test.go", `privateKey := "${hash}"`), "ask");
     assert.equal(commit("aws_test.go", `k := "${awsKey}" // ${hash}`), "deny");
+  });
+
+  test("a merge is judged only on lines that neither side has", () => {
+    reset();
+    const line = (n: number) =>
+      `authToken${n} := "${`${n}de39181e19cfec88960f07975fbfa88`.repeat(2)}"\n`;
+    const write = (file: string, text: string) => {
+      writeFileSync(join(repo, file), text);
+      git("add", file);
+    };
+    git("checkout", "-q", "-b", "theirs");
+    write("theirs.go", line(1));
+    git("commit", "-qm", "theirs");
+    git("checkout", "-q", "-b", "ours", "HEAD~1");
+    write("ours.go", line(2));
+    git("commit", "-qm", "ours");
+    git("merge", "-q", "--no-commit", "theirs");
+    assert.equal(decide("git commit -m merge", repo), "allow");
+    write("theirs.go", line(1) + line(3));
+    const verdict = evaluateCommand("git commit -m merge", repo);
+    assert.equal(verdict?.decision, "ask");
+    assert.doesNotMatch(verdict?.reason ?? "", /ours\.go/);
+    write("theirs.go", line(1) + `const k = "${awsKey}"\n`);
+    assert.equal(decide("git commit -m merge", repo), "deny");
+    git("reset", "-q", "--hard");
+    write("theirs.go", line(1)); // the same line outside a merge
+    assert.equal(decide("git commit -m copy", repo), "ask");
   });
 
   test("allows a clean commit", () => {
@@ -755,7 +965,7 @@ describe("evaluate", () => {
         },
         thread,
       );
-    assert.equal(check("rm file; rmdir empty; chmod +x script"), null);
+    assert.equal(check("rm file; rmdir empty; unlink link; chmod +x script"), null);
     assert.equal(check("rm file", "")?.decision, "ask");
     assert.equal(check("rm file", "t3", "default")?.decision, "ask");
     assert.equal(check("rm -rf ~")?.decision, "deny");
@@ -841,11 +1051,28 @@ test("search patterns and credential templates are distinct from file reads", ()
   ])
     assert.equal(decide(command), "deny", command);
 });
-test("disk inspection asks while destructive targets deny", () => {
-  for (const command of ["dd if=image count=1", "fdisk -l /dev/sda", "sudo fdisk --list"])
+test("disk tools deny devices, ask when unclear and let dd work on files", () => {
+  for (const command of [
+    "dd if=image count=1",
+    "dd if=$f bs=1 skip=36 count=4 2>/dev/null | xxd",
+    "S=/tmp/x; dd if=/dev/zero of=$S/sync.bin bs=1M count=8 2>&1 | tail -1",
+  ])
+    assert.equal(decide(command), "allow", command);
+  for (const command of [
+    "fdisk -l /dev/sda",
+    "sudo fdisk --list",
+    "dd if=image of=$OUT",
+    "dd if=image $ARGS",
+    "dd if=$(ls *.img) of=/dev/sda", // the segment ends at the substitution
+    "dd if=image > /dev/sda",
+    'dd if=image > "$OUT"',
+    "echo of=/dev/sda | xargs dd if=image",
+  ])
     assert.equal(decide(command), "ask", command);
   for (const command of [
     "dd if=image of=/dev/sda",
+    "D=/dev/sda; dd if=image of=$D",
+    "dd if=image of=/tmp/../dev/sda",
     "sudo fdisk /dev/nvme0n1",
     "mkfs.ext4 image",
     "timeout 5 mkfs.ext4 image",

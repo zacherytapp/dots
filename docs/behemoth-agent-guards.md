@@ -15,7 +15,8 @@ permission requests. No adapter grants an underlying sandbox permission.
 ## Review findings
 
 - Blanket disk rules caught image reads, test fixtures and partition listing.
-  Ask about `dd` and `fdisk`. Keep formatting, direct device output and
+  Ask about `fdisk`, and about `dd` when its output can't be read from the
+  command. Keep formatting, direct device output and
   interactive partitioning denied. The device rule also covers `/dev/null`.
 - Search patterns mentioning a protected filename and credential templates
   can match the same expressions as real files. The Bash evaluator now

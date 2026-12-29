@@ -21,20 +21,25 @@
  *
  * Asked (the user confirms in the permission prompt):
  *  - force or destructive git push, except deleting ordinary remote branches by name, or
- *    --force-with-lease to them;
+ *    --force-with-lease to them. When only a plain force flag or an unreadable name stands in
+ *    the way, it is denied and Claude is asked to rewrite it;
  *  - git commands that discard uncommitted work (reset --hard, clean -f,
  *    checkout/restore of paths, stash drop/clear); the reset, checkout and
  *    restore checks pass when git status shows nothing to lose, and all but
- *    stash pass in a disposable checkout (a worktree, .tmp/ or /tmp). When the
+ *    stash pass in a disposable checkout (a worktree, .tmp/ or /tmp). A stash drop
+ *    passes when the command finds the stash by its message or checks its SHA. When the
  *    directory can't be read from the command, it is denied and Claude is asked
  *    to write the path out;
  *  - force-deleting a main or release branch (other branches can be restored
  *    from the reflog);
- *  - `git commit` whose diff has a heuristic secret match, except unlabeled
- *    64-hex values in test files, which are hashes;
+ *  - `git commit` whose diff has a heuristic secret match, except 64-hex values
+ *    that nothing marks as a key, outside .env-style files: those are hashes. In a
+ *    merge, lines that either side already has don't count;
+ *  - dd whose output can't be read from the command, and fdisk;
  *  - rm, rmdir, shred, unlink, chmod and chown. These used to be settings.json
  *    `ask` rules, but an ask rule prompts even in auto mode; this check is
- *    skipped there. T3 Full Access also skips routine rm, rmdir and chmod prompts.
+ *    skipped there. T3 Full Access also skips routine rm, rmdir, unlink and chmod
+ *    prompts.
  *
  * Pattern matching over shell text is best-effort and can be evaded by
  * wrappers, scripts, or obfuscation: the sandbox and permission rules are the
@@ -894,9 +899,11 @@ function gitPlace(segment: string, from: Place, command: string): Place {
 
 const PROTECTED_BRANCH = /^(?:main|master|develop|trunk|production|release(?:[/-].*)?)$/;
 
+const branchName = (ref: string) => ref.replace(/^(?:refs\/)?heads\//, "");
+
 /** A literal branch name that is neither protected nor a tag (`tags/x`, `v1.2.0`). */
 function isOrdinaryBranch(name: string): boolean {
-  const branch = name.replace(/^(?:refs\/)?heads\//, "");
+  const branch = branchName(name);
   return (
     /^[\w./-]+$/.test(branch) &&
     !PROTECTED_BRANCH.test(branch) &&
@@ -928,15 +935,12 @@ const LEASE_SAFE_OPTION =
  * branch out, or has any option not listed above, still counts as forced.
  */
 function leasesOrdinaryBranches(rest: string[]): boolean {
-  if (!rest.some((a) => /^--force-with-lease(?:=|$)/.test(a))) return false;
-  const names: string[] = [];
-  for (let i = 0; i < rest.length; i++) {
-    const redirect = /^(?:&|\d*)>[>&|]*(.*)$/.exec(rest[i]);
-    if (redirect) {
-      if (!redirect[1]) i++; // `> file`: the target is the next word
-    } else if (!rest[i].startsWith("-")) names.push(rest[i]);
-    else if (!LEASE_SAFE_OPTION.test(rest[i])) return false;
-  }
+  const names = leasedPush(rest);
+  if (!names) return false;
+  // The branches whose expected commit is given: `--force-with-lease=<branch>:<sha>`.
+  const pinned = rest
+    .map((a) => /^--force-with-lease=([^:]+):./.exec(a)?.[1] ?? "")
+    .map(branchName);
   const [remote, ...refs] = names;
   return (
     remote !== undefined &&
@@ -945,12 +949,95 @@ function leasesOrdinaryBranches(rest: string[]): boolean {
       const [source, branch = source, ...more] = ref.split(":");
       return (
         more.length === 0 &&
-        /^[^+]/.test(source) &&
+        // `:<branch>` deletes it, which is fine at a commit the command names.
+        (source === "" ? pinned.includes(branchName(branch)) : !source.startsWith("+")) &&
         !/^(?:HEAD|@)$/.test(branch) &&
         isOrdinaryBranch(branch)
       );
     })
   );
+}
+
+/** The remote and refs of a --force-with-lease push, or null if it has any other forcing option. */
+function leasedPush(rest: string[]): string[] | null {
+  if (!rest.some((a) => /^--force-with-lease(?:=|$)/.test(a))) return null;
+  const names: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const redirect = /^(?:&|\d*)>[>&|]*(.*)$/.exec(rest[i]);
+    if (redirect) {
+      if (!redirect[1]) i++; // `> file`: the target is the next word
+    } else if (!rest[i].startsWith("-")) names.push(rest[i]);
+    else if (!LEASE_SAFE_OPTION.test(rest[i])) return null;
+  }
+  return names;
+}
+
+/** The branch a push without refs updates, or null when git's settings leave any doubt. */
+function pushTarget(dir: string, remote?: string): string | null {
+  // These push more than the current branch.
+  const wide = /^(?:push\.default matching|remote\..*\.(?:push|mirror) .*)$/m;
+  const config = gitOutput(dir, ["config", "--get-regexp", "^(push\\.default|remote\\..*)$"]);
+  if (config === null || wide.test(config)) return null;
+  const ref = gitOutput(dir, ["rev-parse", "--symbolic-full-name", "@{push}"])?.trim();
+  const [, name, branch] = /^refs\/remotes\/([^/]+)\/(.+)$/.exec(ref ?? "") ?? [];
+  if (!name || (remote !== undefined && remote !== name)) return null;
+  // A remote called `a/b` would make this split wrong.
+  const remotes = gitOutput(dir, ["remote"])?.split("\n") ?? [];
+  return remotes.includes(name) ? branch : null;
+}
+
+/** Whether the command may change which branch, or which remote branch, a bare push means. */
+function mayRetarget({ steps, unclear }: Trace, command: string): boolean {
+  if (unclear || /\bpr\s+checkout\b|\bGIT_\w+=/.test(command)) return true;
+  return steps.some(({ text }) => {
+    const [sub, ...rest] = gitArgs(text) ?? [];
+    if (sub === "checkout") return !rest.includes("--");
+    if (sub === "rebase") return rest.filter((a) => !/^-|[<>]|^\/dev\/null$/.test(a)).length > 1;
+    return ["switch", "symbolic-ref", "config", "remote", "branch"].includes(sub);
+  });
+}
+
+/** Whether a leased push that names no branch updates an ordinary one. */
+function leasesCurrentBranch(rest: string[], step: Step, traced: Trace, command: string): boolean {
+  const names = leasedPush(rest);
+  if (!names || names.length > 1) return false;
+  // `$(…)` ends the segment early, so refs may be missing from it.
+  if (/[$`]|\s(?:-c|--config-env|--git-dir|--work-tree)\b/.test(step.text)) return false;
+  const place = gitPlace(step.text, step.place, command);
+  if (!place.known || step.inFunction || mayRetarget(traced, command)) return false;
+  const branch = pushTarget(place.dir, names[0]);
+  return branch !== null && isOrdinaryBranch(branch);
+}
+
+/** How to rewrite a forced push so that it needs no confirmation, or null if nothing would do. */
+function pushRewrite(rest: string[], safe: (rest: string[]) => boolean): string | null {
+  const hints: string[] = [];
+  const leased = rest.flatMap((a) => {
+    if (a === "--force") return ["--force-with-lease"];
+    if (!/^-[a-zA-Z]*f[a-zA-Z]*$/.test(a)) return [a];
+    const others = a.replaceAll("f", "");
+    return others === "-" ? ["--force-with-lease"] : ["--force-with-lease", others];
+  });
+  if (leased.join(" ") !== rest.join(" "))
+    hints.push("use --force-with-lease, which won't overwrite commits this clone hasn't seen");
+  const named = leased.map((a) => a.replace(/\$\([^)]*\)|`[^`]*`|\$\{[^}]*\}|\$\w*/g, "x"));
+  if (named.join(" ") !== leased.join(" "))
+    hints.push("write each branch name out instead of using a variable or a substitution");
+  return hints.length > 0 && safe(named) ? hints.join(", and ") : null;
+}
+
+/** What is wrong with a push, if anything: ask the user, or have Claude rewrite it. */
+function judgePush(step: Step, rest: string[], traced: Trace, command: string): Verdict | null {
+  const what = "a force or destructive git push";
+  const safe = (args: string[]) =>
+    deletesOrdinaryBranches(args) ||
+    leasesOrdinaryBranches(args) ||
+    leasesCurrentBranch(args, step, traced, command);
+  if (safe(rest)) return null;
+  const rewrite = pushRewrite(rest, safe);
+  return rewrite
+    ? { decision: "deny", reason: `This runs ${what}. Run it again, but ${rewrite}.` }
+    : { decision: "ask", reason: `This runs ${what}. Confirm before it runs.` };
 }
 
 /** `git clean -n`: prints what it would delete. The value of -e/--exclude is not a flag. */
@@ -969,7 +1056,6 @@ function gitAsk(args: string[]): string | null {
     rest.some((a) => new RegExp(`^-[a-zA-Z]*${letter}[a-zA-Z]*$`).test(a));
   switch (sub) {
     case "push":
-      if (deletesOrdinaryBranches(rest) || leasesOrdinaryBranches(rest)) return null;
       return has(
         "--force",
         "--force-with-lease",
@@ -1046,10 +1132,57 @@ function nothingToLose(segment: string, args: string[], dir: string): boolean {
   }
 }
 
+/** `git stash list … | grep <message> | cut …`, giving the entry with that message. */
+const STASH_LOOKUP = String.raw`git\s+stash\s+list\b[^|()]*\|\s*(?:grep|rg)\s+(?:-[Fwe]+\s+)*(?:"([^"]*)"|'([^']*)'|([^\s"'|()]+))\s*(?:\|\s*(?:cut|head)\b[^|()]*)*`;
+const STASH_DROP = String.raw`git\s+stash\s+drop\s+(?:(?:-q|--quiet)\s+)?`;
+
+/** A message specific enough to pick out one stash, unlike git's own `WIP on main: …`. */
+const isStashMessage = (text: string) =>
+  /^\w[\w./: -]{5,}$/.test(text) && !/^(?:WIP|On)\b/i.test(text);
+
+/**
+ * Whether the command shows that it drops the stash it means to: one looked up by its message, or
+ * one whose SHA it has just checked. Stashes are shared between worktrees, so `stash@{0}` may be
+ * another agent's. "unquoted" is a lookup that drops the top stash if it finds nothing.
+ */
+function stashIdentified(step: Step, traced: Trace, source: string): "yes" | "no" | "unquoted" {
+  const command = splitScripts(source).shell; // a loop in a Python script is not a shell loop
+  const repeats = /\b(?:for|while|until|xargs)\b/.test(command);
+  if (step.inFunction || traced.unclear || repeats) return "no";
+  // A second drop would act on entries that have moved up.
+  if (command.match(/\bstash\s+(?:drop|pop|clear)\b/g)?.length !== 1) return "no";
+
+  const checked = new RegExp(
+    String.raw`(?:\[\[?|\btest)\s+"?\$\(\s*git\s+rev-parse\s+(["']?)(stash@\{\d+\})\1\s*\)"?\s+==?\s+(["']?)(?:[0-9a-f]{40}|[0-9a-f]{64})\3(?:\s+\]\]?)?\s*&&\s*${STASH_DROP}(["']?)\2\4(?=\s*(?:$|[;&|)\n]))`,
+  );
+  if (checked.test(command)) return "yes";
+
+  const found = (m: RegExpExecArray | null, from: number) =>
+    m !== null && isStashMessage(m.slice(from, from + 3).find((g) => g !== undefined) ?? "");
+  const inline = new RegExp(String.raw`${STASH_DROP}("?)\$\(\s*${STASH_LOOKUP}\)\1`).exec(command);
+  if (found(inline, 2)) return inline![1] ? "yes" : "unquoted";
+
+  const drop = new RegExp(
+    String.raw`${STASH_DROP}("?)\$(?:\{(\w+)\}|(\w+))\1(?=\s*(?:$|[;&|)\n]))`,
+  ).exec(command);
+  const name = drop?.[2] ?? drop?.[3];
+  if (!drop || !name) return "no";
+  if (command.match(new RegExp(String.raw`(?<![\w$])${name}\+?=`, "g"))?.length !== 1) return "no";
+  const lookup = new RegExp(
+    String.raw`(?<![\w$])${name}="?\$\(\s*${STASH_LOOKUP}\)"?(?=\s*(?:$|[;&|)\n]))`,
+  ).exec(command);
+  if (!found(lookup, 1) || lookup!.index > drop.index) return "no";
+  // The entry may have moved, or belong to another repository, by the time it is dropped.
+  const between = command.slice(lookup!.index + lookup![0].length, drop.index);
+  if (/\bgit\s+stash\s*(?:push|save|store|-|$|[;&|\n])|\b(?:cd|pushd|popd)\b/.test(between))
+    return "no";
+  return drop[1] ? "yes" : "unquoted";
+}
+
 /** Subcommands that only discard work in the checkout they run in (stashes are shared). */
 const CHECKOUT_DISCARDS = new Set(["reset", "checkout", "restore", "clean"]);
 const DISPOSABLE_ROOT =
-  /\/\.t3\/worktrees\/[^/]+\/[^/]|\/\.worktrees\/[^/]|\/\.tmp\/[^/]|^(?:\/private)?\/(?:var\/)?tmp\/[^/]/;
+  /\/\.t3\/worktrees\/[^/]+\/[^/]|\/\.(?:claude\/)?worktrees\/[^/]|\/\.tmp\/[^/]|^(?:\/private)?\/(?:var\/)?tmp\/[^/]/;
 
 /** The closest ancestor of `dir`, or `dir` itself, that holds a .git. */
 function gitRoot(dir: string): string | null {
@@ -1332,7 +1465,8 @@ function judgeDiscard(
 
 const MAX_DIFF_BYTES = 20 * 1024 * 1024;
 
-function runGit(dir: string, args: string[]): string {
+/** What git prints, or null if it fails. */
+function gitOutput(dir: string, args: string[]): string | null {
   try {
     return execFileSync("git", ["-C", dir, ...args], {
       encoding: "utf8",
@@ -1341,7 +1475,7 @@ function runGit(dir: string, args: string[]): string {
       maxBuffer: MAX_DIFF_BYTES,
     });
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -1372,18 +1506,27 @@ export function addedLines(diff: string): Map<string, string[]> {
 const CONFIG_FILE =
   /(?:^|\/)\.env(?:\.|$)|\.(?:env|ya?ml|toml|json|ini|conf|cfg|properties|tfvars)$/i;
 
+/** Files that hold bare `NAME=value` settings, where a hash-like value may be a key. */
+const ENV_FILE = /(?:^|\/)\.env(?:\.|$)|\.(?:env|ini|conf|cfg|properties|tfvars)$/i;
+
+/** A 64-hex value assigned to a name such as `master_key` or `authToken`. */
+const HEX_KEY =
+  /(?:key|token|password|passwd|salt)\d*["']?\s*(?::[\s\w&[\]]{0,20})?[:=]\s*["'`]?(?:0x)?[0-9a-f]{64}\b/i;
+
 const TEST_FILE =
   /(?:^|\/)(?:tests?|__tests__|testdata|fixtures?|__snapshots__)\/|[._-](?:test|spec)\.\w+$/i;
 
-export function commitSecrets(diff: string): Verdict | null {
+export function commitSecrets(added: Map<string, string[]>): Verdict | null {
   const hits: string[] = [];
   let high = false;
-  for (const [file, lines] of addedLines(diff)) {
+  for (const [file, lines] of added) {
     const config = CONFIG_FILE.test(file);
-    // warnOnly marks 64-hex values with no key wording nearby: in a test, a hash.
-    const findings = findSecrets(lines.join("\n"), "commit", config).filter(
-      (f) => !f.warnOnly || config || !TEST_FILE.test(file),
-    );
+    const text = lines.join("\n");
+    // warnOnly marks 64-hex values with no private-key wording nearby. They are hashes, unless
+    // the file or the name they are given suggests a key; test code names hashes freely.
+    const mayBeKey =
+      ENV_FILE.test(file) || (HEX_KEY.test(text) && (config || !TEST_FILE.test(file)));
+    const findings = findSecrets(text, "commit", config).filter((f) => !f.warnOnly || mayBeKey);
     if (findings.length === 0) continue;
     high ||= findings.some((f) => f.confidence === "high");
     hits.push(`${file}:\n${formatFindings(findings).replace(/^/gm, "  ")}`);
@@ -1403,13 +1546,59 @@ export function commitSecrets(diff: string): Verdict | null {
 function commitScan(segment: string, dir: string): Verdict | null {
   const args = gitArgs(segment);
   if (!args || args[0] !== "commit") return null;
-  const rest = args.slice(1);
-  let diff = runGit(dir, ["diff", "--cached", "--no-color", "--no-ext-diff", "--unified=0"]);
+  const options = ["--no-color", "--no-ext-diff", "--unified=0"];
+  const staged = gitOutput(dir, ["diff", "--cached", ...options]) ?? "";
   // -a / --all commit tracked modifications that are not staged yet.
-  if (rest.some((a) => a === "--all" || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(a))) {
-    diff += `\n${runGit(dir, ["diff", "--no-color", "--no-ext-diff", "--unified=0"])}`;
+  const all = args.slice(1).some((a) => a === "--all" || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(a));
+  const unstaged = all ? (gitOutput(dir, ["diff", ...options]) ?? "") : "";
+  const added = addedLines(`${staged}\n${unstaged}`);
+  const verdict = commitSecrets(added);
+  if (!verdict || gitOutput(dir, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]) === null)
+    return verdict;
+
+  // A merge stages everything the other side has. Judge only what is new to both.
+  const other = gitOutput(dir, ["diff", "--cached", ...options, "MERGE_HEAD"]);
+  if (other === null) return verdict;
+  const newToOther = addedLines(`${other}\n${unstaged}`);
+  const merged = [...added].map(([file, lines]): [string, string[]] => {
+    const fresh = new Set(newToOther.get(file));
+    return [file, lines.filter((line) => fresh.has(line))];
+  });
+  return commitSecrets(new Map(merged));
+}
+
+// ---------------------------------------------------------------------------
+// Disk tools
+// ---------------------------------------------------------------------------
+
+const DISK_WRITE = "Refusing a disk write or filesystem format.";
+
+/** Formatting, partitioning and dd to a device are denied; an output that can't be read asks. */
+function judgeDisk(text: string, dir: string): Verdict | null {
+  const [program, ...args] = programWords(text);
+  const cmd = baseName(program ?? "");
+  const deny: Verdict = { decision: "deny", reason: DISK_WRITE };
+  const ask: Verdict = {
+    decision: "ask",
+    reason: `Check the input and output before running ${cmd}.`,
+  };
+  if (/^mkfs(?:\..+)?$/.test(cmd)) return deny;
+  if (cmd === "fdisk") {
+    const lists = args.some((a) => ["-l", "--list", "-x", "--list-details"].includes(a));
+    return !lists && args.some((a) => a.startsWith("/dev/")) ? deny : ask;
   }
-  return diff.trim() ? commitSecrets(diff) : null;
+  if (cmd !== "dd") return null;
+  const outputs = args.filter((a) => a.startsWith("of=")).map((a) => a.slice(3));
+  if (outputs.some((path) => expandPath(path, dir).startsWith("/dev/"))) return deny;
+  // Only a plain variable in an operand that isn't the output is harmless: `$(…)` ends the
+  // segment early, and a bare `$X` or xargs may add an output.
+  const operand = /^(?:if|[io]?bs|cbs|count|skip|seek|conv|iflag|oflag|status)=/;
+  const unread = args.some((a) => (/[$`]/.test(a) && !operand.test(a)) || /\$$|`/.test(a));
+  const redirects = [...text.matchAll(/>[>|]?\s*(?!&)(["']?)([^\s"'&;>]+)\1/g)].map((m) => m[2]);
+  const toDevice = redirects.some(
+    (path) => /[$`]/.test(path) || /^\/dev\/(?!null$|stdout$|stderr$)/.test(path),
+  );
+  return unread || toDevice || /\bxargs\b/.test(text) ? ask : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1427,6 +1616,9 @@ export function evaluateCommand(
   const all = groups.flat();
   const denies: string[] = [];
   const asks: string[] = [];
+  const add = (verdict: Verdict | null) => {
+    if (verdict) (verdict.decision === "deny" ? denies : asks).push(verdict.reason);
+  };
 
   if (PIPE_TO_SHELL.some((re, n) => re.test(command) && (n > 0 || runsDownloader(groups)))) {
     denies.push(
@@ -1462,25 +1654,22 @@ export function evaluateCommand(
   const traced = trace(command, cwd);
   for (const step of traced.steps) {
     const { segment, text, place } = step;
-    const [program, ...diskArgs] = programWords(segment);
-    const cmd = baseName(program ?? "");
-    if (
-      /^mkfs(?:\..+)?$/.test(cmd) ||
-      (cmd === "dd" && diskArgs.some((a) => a.startsWith("of=/dev/"))) ||
-      (cmd === "fdisk" &&
-        diskArgs.some((a) => a.startsWith("/dev/")) &&
-        !diskArgs.some((a) => ["-l", "--list", "-x", "--list-details"].includes(a)))
-    )
-      denies.push("Refusing a disk write or filesystem format.");
-    else if (cmd === "dd" || cmd === "fdisk")
-      asks.push("Check the input and output before running " + cmd + ".");
+    add(judgeDisk(text, place.dir));
     const rm = rmViolation(segment, place.dir);
     if (rm) denies.push(`Refusing a catastrophic delete: ${rm}. Delete specific paths instead.`);
     const args = gitArgs(text);
     const ask = args && gitAsk(args);
-    if (ask) {
-      const verdict = judgeDiscard(step, args, traced, command, disposable);
-      if (verdict === "unknown")
+    if (ask && args[0] === "push") {
+      add(judgePush(step, args.slice(1), traced, command));
+    } else if (ask) {
+      const stash = args[0] === "stash" ? stashIdentified(step, traced, command) : "no";
+      const verdict =
+        stash === "yes" ? "allow" : judgeDiscard(step, args, traced, command, disposable);
+      if (stash === "unquoted")
+        denies.push(
+          'Without quotes, this git stash drop removes the newest stash, which may be another agent\'s, when no message matches. Put the stash name in double quotes and run it again, e.g. `git stash drop "$ref"`.',
+        );
+      else if (verdict === "unknown")
         denies.push(
           `Can't tell which checkout this would run ${ask} in, because the directory comes from a variable or a substitution. Run it again with the full path written out, e.g. \`git -C /full/path ${args[0]} …\`.`,
         );
@@ -1488,8 +1677,7 @@ export function evaluateCommand(
     }
     commitVerdict ??= commitScan(segment, gitPlace(text, place, command).dir);
   }
-  if (commitVerdict?.decision === "deny") denies.push(commitVerdict.reason);
-  else if (commitVerdict) asks.push(commitVerdict.reason);
+  add(commitVerdict);
 
   const unique = (list: string[]) => [...new Set(list)].join("\n");
   if (denies.length > 0) return { decision: "deny", reason: `bash-guard: ${unique(denies)}` };
@@ -1528,7 +1716,7 @@ export function evaluate(
   // Keep independent guard decisions intact, including dangerous deletion and Git checks.
   const t3FullAccess = t3ThreadId && event.permission_mode === "bypassPermissions";
   const confirm = confirmCommands(input.command).filter(
-    (name) => !t3FullAccess || !["rm", "rmdir", "chmod"].includes(name),
+    (name) => !t3FullAccess || !["rm", "rmdir", "unlink", "chmod"].includes(name),
   );
   if (confirm.length === 0) return verdict;
   const ask = `This runs ${confirm.join(", ")}, which can't be undone. Confirm before it runs.`;

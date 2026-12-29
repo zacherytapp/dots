@@ -13,7 +13,10 @@ const run = (command: string) => ({
 });
 test("Codex asks once and never offers to override a denial", async () => {
   assert.deepEqual(await decide(bash("fdisk -l"), () => true), {});
-  assert.match(JSON.stringify(await decide(bash("dd if=image"), () => false)), /Approval required/);
+  assert.match(
+    JSON.stringify(await decide(bash("dd if=image of=$OUT"), () => false)),
+    /Approval required/,
+  );
   for (const event of [
     bash("dd if=image of=/dev/sda"),
     bash("opencode auth export"),
