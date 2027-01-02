@@ -13,6 +13,13 @@ if [[ -z ${real:-} ]]; then
   echo "claude: install Claude Code or add it to PATH" >&2
   exit 127
 fi
+# These subcommands reject --mcp-config, which would break `claude auth login`. `agents` accepts it.
+case "${1:-}" in
+  accept-program | attach | auth | auto-mode | doctor | gateway | import | install | kill | logs | mcp | \
+    plugin | plugins | purge | respawn | rm | setup-token | stop | ultrareview | update | upgrade)
+    exec "$real" "$@"
+    ;;
+esac
 # Check actual options so a prompt mentioning a flag never changes the configuration.
 sdk=0
 previous=

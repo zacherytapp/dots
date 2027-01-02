@@ -214,4 +214,7 @@ test("standalone Claude loads one shared MCP file while the T3 SDK supplies its 
   assert.deepEqual(run(sdk, false), [...sdk, "--mcp-config=" + file]);
   assert.deepEqual(run(["-p", "example"], true), ["-p", "example", "--mcp-config=" + file]);
   assert.deepEqual(run(["--strict-mcp-config"], false), ["--strict-mcp-config"]);
+  assert.deepEqual(run(["auth", "login"], false), ["auth", "login"]);
+  assert.deepEqual(run(["agents"], false), ["agents", "--mcp-config=" + file]);
+  assert.deepEqual(run(["auth is broken"], false), ["auth is broken", "--mcp-config=" + file]);
 });
